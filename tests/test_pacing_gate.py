@@ -193,7 +193,25 @@ def test_real_replacing_the_file_re_measures_instead_of_keeping_the_old_hold(too
     monkeypatch.setattr(deps, "ffmpeg", lambda: shutil.which("ffmpeg"))
     monkeypatch.setattr(deps, "ffprobe", lambda: shutil.which("ffprobe"))
     a = _held_clip()
-    store.update_asset(a["id"], meta={**store.get_asset(a["id"])["meta"], "pacing_kept": {"reason": "old file"}})
+    # A bookended render: pacing measured the raw master beside it, with its captions.
+    old_master = paths.campaign_dir(a["campaign_id"], "Launch") / "old-raw.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x180:r=30:d=20",
+         "-pix_fmt", "yuv420p", "-c:v", "libx264", str(old_master)],
+        check=True,
+    )  # fmt: skip
+    store.update_asset(a["id"], meta={**store.get_asset(a["id"])["meta"], "pacing_kept": {"reason": "old file"},
+                                      "unbookended": str(old_master), "bookends": "short",
+                                      "caption_timing": [{"text": "x", "out_start": 0, "out_end": 19}],
+                                      "spec": {"name": "c", "hold": 3}})  # fmt: skip
+    # A refused move changes nothing: a static replacement is held, so the status move is refused…
+    still = paths.campaign_dir(a["campaign_id"], "Launch") / "still.mp4"
+    shutil.copy(old_master, still)
+    out = tools.tool("campaign_asset_update").invoke(
+        {"asset_id": a["id"], "path": str(still), "status": "ready_for_review"}
+    )
+    row = store.get_asset(a["id"])
+    assert "Not updated" in out and row["path"] == a["path"] and row["meta"]["pacing_kept"]["reason"] == "old file"
     busy = paths.campaign_dir(a["campaign_id"], "Launch") / "busy.mp4"
     subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=6",
@@ -207,3 +225,6 @@ def test_real_replacing_the_file_re_measures_instead_of_keeping_the_old_hold(too
     assert row["status"] == "ready_for_review", out
     assert row["meta"]["pacing"]["held"] == [] and "pacing_kept" not in row["meta"]
     assert "HELD" not in (row["notes"] or "")
+    # …and the old render's file facts were retired, not used to measure the new file.
+    assert "unbookended" not in row["meta"] and "caption_timing" not in row["meta"]
+    assert row["meta"]["replaced"]["unbookended"] == str(old_master) and "hold" not in row["meta"]["spec"]

@@ -665,18 +665,15 @@ def build_tools(registry):
                 if path:
                     fields.update(_file_facts(fields["path"]))
                 if fields["path"] != (row.get("path") or "") and row.get("kind") in ("clip", "montage"):
-                    # A new file: the old file's pacing (and any reason it was kept) no longer applies.
-                    # Attach it, measure it, then apply the rest, so a status move is gated on THIS file.
-                    stale = {k: v for k, v in (row.get("meta") or {}).items() if k not in ("pacing", "pacing_kept")}
-                    store.update_asset(asset_id, meta=stale, **{k: fields.pop(k) for k in ("path", "size_bytes", "width", "height", "duration_s") if k in fields})  # fmt: skip
-                    if str(store.get_asset(asset_id)["path"]).endswith(".mp4") and deps.ffmpeg():
-                        try:
-                            _store_pacing(asset_id)
-                        except Exception:  # noqa: BLE001 — unmeasured never holds
-                            pass
-                    row = store.get_asset(asset_id)
+                    # A new file: what described the old render no longer applies. Measure THIS file
+                    # (in memory) and write it with the rest in ONE update, so a refused status move
+                    # changes nothing.
+                    fields["meta"], new_notes = _replacement_meta(row, fields)
+                    if notes is None:
+                        fields["notes"] = new_notes
+                    row = {**row, "meta": fields["meta"], "notes": fields.get("notes", row.get("notes"))}
             if keep_pacing.strip():
-                meta = row.get("meta") or {}
+                meta = fields.get("meta") or row.get("meta") or {}
                 fields["meta"] = {**meta, "pacing_kept": {"reason": keep_pacing.strip()[:500], "held": (meta.get("pacing") or {}).get("held") or []}}  # fmt: skip
                 if notes is None and str(row.get("notes") or "").startswith("HELD by pacing"):
                     fields["notes"] = f"Pacing held it; kept on purpose: {keep_pacing.strip()[:300]}"
@@ -2069,6 +2066,39 @@ def _store_pacing(asset_id: int) -> dict[str, Any]:
     except ValueError:
         pass
     return report
+
+
+# What a render recorded about ITS file. Attaching another file retires these (kept under
+# ``meta.replaced`` for the record) so the new file is measured on its own.
+_RENDER_FILE_KEYS = (
+    "unbookended", "bookends", "caption_timing", "captions", "caption_engine", "master", "audio", "pacing",
+    "pacing_kept", "pruned",
+)  # fmt: skip
+
+
+def _replacement_meta(row: dict[str, Any], fields: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """(meta, notes) for an asset whose file is being replaced by ``fields['path']``: the old
+    render's file facts retired, the new file's pacing measured, the notes following it."""
+    old = row.get("meta") or {}
+    meta = {k: v for k, v in old.items() if k not in _RENDER_FILE_KEYS and k != "replaced"}
+    retired = {k: old[k] for k in ("unbookended", "bookends", "spec") if k in old}
+    meta["replaced"] = {"path": row.get("path") or "", **retired}
+    # The render spec's final hold described the old cut too.
+    if isinstance(meta.get("spec"), dict) and "hold" in meta["spec"]:
+        meta["spec"] = {k: v for k, v in meta["spec"].items() if k != "hold"}
+    notes = _HELD_NOTE.sub("", str(row.get("notes") or ""))
+    new_path = fields.get("path") or ""
+    if new_path.endswith(".mp4") and deps.ffmpeg():
+        try:
+            report = pacing.measure_asset({**row, **fields, "meta": meta})
+        except Exception:  # noqa: BLE001 — unmeasured never holds
+            report = None
+        if report is not None:
+            meta["pacing"] = pacing.stored(report)
+            if report.get("held"):
+                held = "HELD by pacing: " + "; ".join(report["held"])
+                notes = f"{notes} {held}".strip() if notes.startswith(("VIOLATES", "DRAFT")) else held
+    return meta, notes
 
 
 def _pacing_line(asset_id: int) -> str:
