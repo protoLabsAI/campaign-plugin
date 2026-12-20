@@ -47,6 +47,12 @@ def test_a_longer_channel_lifts_the_length_hold_and_bookends_are_checked():
     assert _holds(changed=[9.0 + i for i in range(11)], bookends="brand") == []
 
 
+def test_a_short_fully_static_clip_is_not_held_for_its_opening_but_a_long_one_is():
+    assert _holds(duration=4.0, total=4.0, changed=[]) == []
+    held = _holds(duration=8.0, total=8.0, changed=[])
+    assert held and "the whole clip" in held[0]
+
+
 def test_unmeasured_frames_never_hold():
     assert _holds(changed=None) == []
 
@@ -85,10 +91,17 @@ def test_channel_comes_from_the_spec_or_the_kind():
     assert pacing.channel_of({"kind": "clip", "meta": {}}) == "teaser"
 
 
-def test_render_and_montage_refuse_an_unknown_channel():
+def test_render_and_montage_refuse_an_unknown_channel_and_bed():
     with pytest.raises(render.RenderError, match="channel must be one of"):
         render.normalize_output({"name": "a", "format": "mp4", "channel": "tiktok"}, {}, 10.0)
     assert render.normalize_output({"name": "a", "format": "mp4", "channel": "x"}, {}, 10.0)["channel"] == "x"
+    from campaign import montage
+
+    with pytest.raises(montage.MontageError) as e:
+        montage.normalize_output({"channel": "tiktok", "audio": "no-such-bed"})
+    problems = " | ".join(e.value.problems)
+    assert "output.channel must be one of" in problems and "no bed 'no-such-bed'" in problems
+    assert montage.normalize_output({"channel": "walkthrough"})["audio"] is None
 
 
 # ── the gate ─────────────────────────────────────────────────────────────────
@@ -161,3 +174,36 @@ def test_real_static_clip_is_measured_held_and_its_final_hold_left_out(tmp_path,
     # The same file with its last 12 s declared a deliberate final hold: nothing left to hold.
     kept = pacing.measure_asset({**asset, "meta": {"spec": {"hold": 12}}})
     assert not any("with no visible change" in h for h in kept["held"]), kept["held"]
+
+
+def test_a_re_measure_that_clears_the_hold_clears_the_held_note(tools, monkeypatch):
+    from campaign import tools as toolsmod
+
+    a = _held_clip()
+    monkeypatch.setattr(pacing, "measure_asset", lambda asset: {"rules": [], "held": [], "windows": None, "script": []})
+    toolsmod._store_pacing(a["id"])
+    row = store.get_asset(a["id"])
+    assert row["notes"] == "" and row["meta"]["pacing"]["held"] == []
+    assert store.update_asset(a["id"], status="ready_for_review")["status"] == "ready_for_review"
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not have_ffmpeg(), reason="ffmpeg/ffprobe not installed")
+def test_real_replacing_the_file_re_measures_instead_of_keeping_the_old_hold(tools, monkeypatch):
+    monkeypatch.setattr(deps, "ffmpeg", lambda: shutil.which("ffmpeg"))
+    monkeypatch.setattr(deps, "ffprobe", lambda: shutil.which("ffprobe"))
+    a = _held_clip()
+    store.update_asset(a["id"], meta={**store.get_asset(a["id"])["meta"], "pacing_kept": {"reason": "old file"}})
+    busy = paths.campaign_dir(a["campaign_id"], "Launch") / "busy.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=6",
+         "-pix_fmt", "yuv420p", "-c:v", "libx264", str(busy)],
+        check=True,
+    )  # fmt: skip
+    out = tools.tool("campaign_asset_update").invoke(
+        {"asset_id": a["id"], "path": str(busy), "status": "ready_for_review"}
+    )
+    row = store.get_asset(a["id"])
+    assert row["status"] == "ready_for_review", out
+    assert row["meta"]["pacing"]["held"] == [] and "pacing_kept" not in row["meta"]
+    assert "HELD" not in (row["notes"] or "")

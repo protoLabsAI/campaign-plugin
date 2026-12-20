@@ -36,8 +36,8 @@ import re
 import shutil
 import subprocess
 import threading
-import uuid
 import time
+import uuid
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime

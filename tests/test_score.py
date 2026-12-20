@@ -115,7 +115,12 @@ def test_render_refuses_audio_on_a_gif_and_reserves_room_under_a_cap(monkeypatch
     spec = render.normalize_output(
         {"name": "c", "format": "mp4", "audio": "known", "limit": "github_attachment_video_free"}, {}, 20.0
     )
-    assert spec["max_bytes"] == 10_000_000 - score.reserve_bytes(20.0)
+    assert spec["max_bytes"] == 10_000_000 - score.reserve_bytes(20.0 + render.BOOKEND_ALLOWANCE_S["brand"])
+    bare = render.normalize_output(
+        {"name": "c", "format": "mp4", "audio": "known", "limit": "github_attachment_video_free", "bookends": "none"},
+        {}, 20.0,
+    )  # fmt: skip
+    assert bare["max_bytes"] == 10_000_000 - score.reserve_bytes(20.0), "no bookends: the clip alone"
     assert spec["audio"]["bed"] == "known"
 
 
@@ -163,3 +168,60 @@ def test_real_bed_under_a_render_is_normalised_credited_and_passes_the_master_ch
     assert 7.8 <= dur <= 8.2, "the 3 s bed loops under the whole 8 s picture"
     credits = registry.tool("campaign_score").invoke({"action": "credits", "campaign_id": c["id"]})
     assert "Test bed" in credits and "example.com/test-bed" in credits
+
+
+def test_nc_and_nd_licences_are_not_open():
+    assert score.is_open_license("CC BY 4.0") and score.is_open_license("CC0 1.0")
+    assert score.is_open_license("Public domain dedication on the source page")
+    for lic in ("CC BY-NC 4.0", "CC BY-ND 4.0", "CC BY-NC-SA 3.0", "Creative Commons BY NonCommercial"):
+        assert not score.is_open_license(lic), lic
+
+
+@needs_ffmpeg
+def test_an_nc_track_needs_terms_checked(tmp_path, real_ff):
+    wav = _tone(tmp_path / "nc.wav")
+    with pytest.raises(score.ScoreError, match="NC and ND"):
+        score.add(file=str(wav), title="NC", artist="A", license="CC BY-NC 4.0", source="https://example.com/nc")
+    e = score.add(file=str(wav), title="NC", artist="A", license="CC BY-NC 4.0", source="https://example.com/nc",
+                  terms_checked="Josh licensed it for commercial use, 2026-12-19")  # fmt: skip
+    assert e["terms_checked"].startswith("Josh licensed")
+
+
+def test_one_used_incompetech_track_does_not_hide_the_others():
+    used = score.find("Cipher")
+    got, skipped = score.suggest("music", match="kevin", used_sources={used["source"]}, limit=10)
+    titles = {e["title"] for e in got}
+    assert skipped == 1 and "Cipher" not in titles and "Cold Funk" in titles
+
+
+# ── the tool ─────────────────────────────────────────────────────────────────
+@pytest.fixture
+def tools(registry):
+    campaign.register(registry)
+    return registry
+
+
+def test_campaign_score_tool_suggest_list_add_and_credits_without_ffmpeg(tools, monkeypatch):
+    call = lambda **kw: tools.tool("campaign_score").invoke(kw)  # noqa: E731
+    out = call(action="suggest", prefer="pulse synth", limit=2)
+    assert out.startswith("Catalog ideas") and out.count("\n- ") == 2 and "source: http" in out
+    assert "library is empty" in call(action="list")
+    assert call(action="add", title="Mystery", file="/nope.wav").startswith("Not done — no licence")
+    assert call(action="credits") == "credits needs campaign_id."
+    assert "action must be" in call(action="dance")
+    c = store.create_campaign("L")
+    assert call(action="credits", campaign_id=c["id"]) == "No beds used yet."
+
+
+def test_a_failed_mix_keeps_the_silent_file_and_says_why(tools, monkeypatch, tmp_path):
+    from campaign import tools as toolsmod
+
+    c = store.create_campaign("L")
+    p = paths.campaign_dir(c["id"], "L") / "c.mp4"
+    p.write_bytes(b"x")
+    a = store.add_asset(c["id"], "clip", "c", path=str(p), status="rendered")
+    monkeypatch.setattr(render, "probe", lambda path, *a: {"duration_s": 5.0})
+    monkeypatch.setattr(score, "mix", lambda *a, **k: (_ for _ in ()).throw(score.ScoreError("the bed is gone")))
+    line = toolsmod._score_line(a["id"], {"bed": "x"})
+    assert line == "⚠ audio: not laid — the bed is gone; the file is silent"
+    assert "audio" not in (store.get_asset(a["id"])["meta"] or {})

@@ -47,8 +47,16 @@ DEFAULT_FADE_OUT_MS = 1500
 GAIN_DB = (-30.0, 6.0)
 AUDIO_EXTS = (".mp3", ".wav", ".flac", ".ogg", ".oga", ".m4a", ".aac", ".opus")
 # Licences a bed may carry. A licence outside these needs ``terms_checked`` — a sentence saying who
-# checked the terms for this use — so a paid or bespoke licence is possible, never silent.
+# checked the terms for this use — so a paid or bespoke licence is possible, never silent. NC
+# (non-commercial) and ND (no derivatives) Creative Commons licences are NOT open here: a launch
+# clip is commercial, and trimming, looping and mixing a track is a derivative.
 OPEN_LICENSES = ("cc0", "cc by", "public domain", "original recording")
+_RESTRICTED = re.compile(r"\b(nc|nd|non-?commercial|no-?deriv\w*)\b", re.I)
+
+
+def is_open_license(license: str) -> bool:  # noqa: A002
+    lic = (license or "").casefold()
+    return any(k in lic for k in OPEN_LICENSES) and not _RESTRICTED.search(lic)
 
 
 class ScoreError(ValueError):
@@ -96,9 +104,13 @@ def find(title: str) -> dict[str, Any] | None:
     return None
 
 
-def _page(url: str) -> tuple[str, str]:
+def _page(url: str) -> tuple[str, str, str, str]:
+    """A source page's identity. The query and fragment count: incompetech lists every track at
+    one path with its ISRC in the query, so host + path alone would make one booked track hide
+    them all."""
     u = urlsplit(url or "")
-    return (u.hostname or "").lower().removeprefix("www."), u.path.rstrip("/")
+    query = "&".join(sorted(q for q in u.query.split("&") if q and not q.lower().startswith("utm_")))
+    return (u.hostname or "").lower().removeprefix("www."), u.path.rstrip("/"), query, u.fragment
 
 
 def suggest(
@@ -249,10 +261,11 @@ def add(
             "(campaign_score action=suggest). Unlicensed audio never goes under a clip"
         )
     lic = license.casefold()
-    if not any(k in lic for k in OPEN_LICENSES) and not terms_checked.strip():
+    if not is_open_license(license) and not terms_checked.strip():
         raise ScoreError(
-            f"{license!r} isn't an open licence (CC0, CC BY, public domain, original recording): say who "
-            "checked its terms for this use in terms_checked"
+            f"{license!r} isn't an open licence for a launch clip (CC0, CC BY, public domain, original "
+            "recording; NC and ND licences don't allow commercial use or edits): say who checked its terms "
+            "for this use in terms_checked"
         )
     if "cc by" in lic and not (artist.strip() or credit.strip()):
         raise ScoreError("a CC BY recording needs its artist (or the exact credit line) so it can be attributed")

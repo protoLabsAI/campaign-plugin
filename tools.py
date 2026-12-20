@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -663,6 +664,17 @@ def build_tools(registry):
                 fields["path"] = str(Path(path).expanduser().resolve()) if path else ""
                 if path:
                     fields.update(_file_facts(fields["path"]))
+                if fields["path"] != (row.get("path") or "") and row.get("kind") in ("clip", "montage"):
+                    # A new file: the old file's pacing (and any reason it was kept) no longer applies.
+                    # Attach it, measure it, then apply the rest, so a status move is gated on THIS file.
+                    stale = {k: v for k, v in (row.get("meta") or {}).items() if k not in ("pacing", "pacing_kept")}
+                    store.update_asset(asset_id, meta=stale, **{k: fields.pop(k) for k in ("path", "size_bytes", "width", "height", "duration_s") if k in fields})  # fmt: skip
+                    if str(store.get_asset(asset_id)["path"]).endswith(".mp4") and deps.ffmpeg():
+                        try:
+                            _store_pacing(asset_id)
+                        except Exception:  # noqa: BLE001 — unmeasured never holds
+                            pass
+                    row = store.get_asset(asset_id)
             if keep_pacing.strip():
                 meta = row.get("meta") or {}
                 fields["meta"] = {**meta, "pacing_kept": {"reason": keep_pacing.strip()[:500], "held": (meta.get("pacing") or {}).get("held") or []}}  # fmt: skip
@@ -1369,12 +1381,7 @@ def build_tools(registry):
             return f"Asset #{asset_id} has no video file to measure."
         if (reason := deps.need_ffmpeg()) is not None:
             return reason
-        report = pacing.measure_asset(a)
-        try:
-            store.update_asset(asset_id, meta={**(a.get("meta") or {}), "pacing": pacing.stored(report)})
-        except ValueError:
-            pass
-        return f"Asset #{asset_id} pacing:\n" + pacing.report_text(report)
+        return f"Asset #{asset_id} pacing:\n" + pacing.report_text(_store_pacing(asset_id))
 
     @tool
     def campaign_score(
@@ -2041,24 +2048,35 @@ def _score_line(asset_id: int, spec: dict[str, Any]) -> str:
     return line
 
 
-def _pacing_line(asset_id: int) -> str:
-    """Measure a rendered clip's pacing (pacing.py), store it as ``meta.pacing`` and, when it's
-    HELD, say so in the asset's notes so the gallery shows why. Returns the reply line; never raises."""
+_HELD_NOTE = re.compile(r"\s*HELD by pacing: .*$", re.S)
+
+
+def _store_pacing(asset_id: int) -> dict[str, Any]:
+    """Measure an asset's pacing (pacing.py) and store it as ``meta.pacing``. The notes follow the
+    measurement: a HELD clip says why (the gallery shows it), and a clip that's no longer held loses
+    an old "HELD by pacing" note. Raises whatever the measurement raises."""
     a = store.get_asset(asset_id) or {}
-    try:
-        report = pacing.measure_asset(a)
-    except Exception as e:  # noqa: BLE001 — a measurement never fails a render
-        return f"pacing: not measured ({e})"
-    fields: dict[str, Any] = {"meta": {**(a.get("meta") or {}), "pacing": pacing.stored(report)}}
+    report = pacing.measure_asset(a)
+    notes = _HELD_NOTE.sub("", str(a.get("notes") or ""))
     if report.get("held"):
         held = "HELD by pacing: " + "; ".join(report["held"])
-        notes = str(a.get("notes") or "")
-        fields["notes"] = f"{notes} {held}".strip() if notes.startswith(("VIOLATES", "DRAFT")) else held
+        notes = f"{notes} {held}".strip() if notes.startswith(("VIOLATES", "DRAFT")) else held
+    fields: dict[str, Any] = {"meta": {**(a.get("meta") or {}), "pacing": pacing.stored(report)}}
+    if notes != str(a.get("notes") or ""):
+        fields["notes"] = notes
     try:
         store.update_asset(asset_id, **fields)
     except ValueError:
         pass
-    return pacing.summary_from(report)
+    return report
+
+
+def _pacing_line(asset_id: int) -> str:
+    """Measure and store a rendered clip's pacing; the reply line. Never raises."""
+    try:
+        return pacing.summary_from(_store_pacing(asset_id))
+    except Exception as e:  # noqa: BLE001 — a measurement never fails a render
+        return f"pacing: not measured ({e})"
 
 
 def _master_line(asset_id: int) -> str:

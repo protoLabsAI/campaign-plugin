@@ -233,7 +233,9 @@ def holds(
     out: list[str] = []
     if changed is not None:
         first = changed[0] if changed else None
-        if bookends != "brand" and (first is None or first > HOLD_FIRST_ACTION_S):
+        # A whole clip with nothing changing holds only when it's longer than the threshold itself.
+        late = first > HOLD_FIRST_ACTION_S if first is not None else duration > HOLD_FIRST_ACTION_S
+        if bookends != "brand" and late:
             out.append(
                 "nothing visibly changes in the first "
                 + (f"{first:.1f}s" if first is not None else f"{duration:.1f}s (the whole clip)")

@@ -114,7 +114,8 @@ changing, a caption up for more than 10 s, nothing changing in the first 6 s (wi
 intro), bookends over 40 % of the runtime, or twice the channel's longest. The reply and the
 gallery say why, and `campaign_asset_update(…, status='ready_for_review')` is refused until the
 cut is fixed or kept on purpose with `keep_pacing='<why it's right as it is>'` (stored as
-`meta.pacing_kept`). Only the agent's move is held; the operator's approval in the gallery isn't.
+`meta.pacing_kept`). Attaching a new file (`campaign_asset_update(path=…)`) measures it again and
+drops the old file's keep reason; a measurement that no longer holds the clip clears the note. Only the agent's move is held; the operator's approval in the gallery isn't.
 The budgets and thresholds are vendor-grade guidance and an audit of rejected
 clips, not facts; #74 tracks tuning them on real post performance.
 
@@ -131,7 +132,9 @@ campaign_score(action="credits", campaign_id=3)                                 
 
 - **Licensed only.** The library refuses a recording without a licence and a source page. CC BY
   needs the artist or the exact credit; a licence that isn't CC0, CC BY, public domain or an
-  original recording needs `terms_checked` saying who checked it for this use. A title from the
+  original recording needs `terms_checked` saying who checked it for this use. NC (non-commercial)
+  and ND (no derivatives) licences count as not open: a launch clip is commercial, and trimming,
+  looping and mixing a track is an edit. A title from the
   bundled catalog fills in the licence, source and credit itself.
 - **The catalog** (`audio/catalog.json`, from Cinetic Studio, MIT) lists 70 music selections and
   57 sound-effect sources with licence, source page, credit template, tags and an editing idea.
@@ -145,8 +148,8 @@ campaign_score(action="credits", campaign_id=3)                                 
 - **On the asset.** `meta.audio` records the bed's title, artist, licence, licence link, source,
   credit, SHA-256 and the measured loudness and true peak of the delivered file; the reply prints
   the credit. A bed whose file changed since it was booked is refused.
-- **Size.** A render under a byte limit leaves room for the audio track (160 kb/s) before its
-  quality ladder runs. A montage doesn't: if the audio pushes it over, the reply says so.
+- **Size.** A render under a byte limit leaves room for the audio track (160 kb/s), bookends
+  included, before its quality ladder runs. A montage doesn't: if the audio pushes it over, the reply says so.
 - Ducking under a voiceover waits for the voiceover (#20).
 
 ## Captions

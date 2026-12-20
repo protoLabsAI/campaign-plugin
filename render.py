@@ -109,6 +109,9 @@ SOFT_ZOOM_FACTOR = 2.5  # past this a 2K capture's text starts to soften
 DEFAULT_ZOOM_EASE_S = 0.45
 MAX_ZOOM_EASE_S = 2.0
 MAX_HOLD_S = 30.0
+# How much running time bookends add, for sizing an audio track laid under the bookended file:
+# the brand intro + outro run about 11 s, the short CTA card about 2.3 s.
+BOOKEND_ALLOWANCE_S = {"brand": 12.0, "short": 2.5, "none": 0.0}
 CROP_KEYS = ("x", "y", "width", "height")
 # Names an agent reaches for that mean a real key.
 KEY_ALIASES = {
@@ -546,8 +549,11 @@ def normalize_output(spec: dict[str, Any], marks: dict[str, float], duration: fl
     if audio and max_bytes:
         from . import score
 
-        # The bed's AAC track is added after the picture is encoded: leave room for it under the cap.
+        # The bed's AAC track is added after the picture is encoded — under the bookended file, when
+        # there are bookends: leave room for all of it under the cap. The span is an upper bound
+        # (ramps only shorten the cut); the bookends' share is the brand preset's usual length.
         span = ((end if end is not None else duration) or 0.0) - start + _normalize_hold(spec.get("hold"), fmt, name)
+        span += BOOKEND_ALLOWANCE_S.get(_bookends(spec.get("bookends"), fmt, name), 0.0)
         room = score.reserve_bytes(span)
         max_bytes = max(1_000, int(max_bytes) - room)
         limit_bytes = max(1_000, int(limit_bytes) - room) if limit_bytes else limit_bytes
