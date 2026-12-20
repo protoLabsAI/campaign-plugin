@@ -158,8 +158,19 @@ def _strip(w: int, h: int, fps: float, n_frames: int, expr: str, *, vertical: bo
     size = f"2x{h}" if vertical else f"{w}x2"
     return (
         f"color=c=black:s={size}:r={fps:g}:d={n_frames / fps:.6f},format=yuv420p,"
-        f"geq=lum='{expr}':cb='{expr}':cr='{expr}',scale={w}:{h}:flags=neighbor,setsar=1,{_grid(fps)}"
+        f"geq=lum='{expr}':cb='{expr}':cr='{expr}',scale={w}:{h}:flags=neighbor,setsar=1,{MASK_TAGS},{_grid(fps)}"
     )
+
+
+# A mask is numbers, not colour: it carries the same Rec.709 labels as the shots it blends (#72), so
+# ffmpeg never inserts a range conversion in front of maskedmerge (one would turn 0 into 16 and
+# leak the accent into a frame that should be pure outgoing shot). Labels only, no conversion.
+MASK_TAGS = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+# The accent band is colour: generate it in RGB and convert it like every other picture.
+ACCENT_TO_709 = (
+    "format=rgb24,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+    "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+)
 
 
 def _grid(fps: float) -> str:
@@ -197,7 +208,7 @@ def graph(
             f"{_strip(w, h, fps, n, f'255*{e}', vertical=False)}[{tag}mf]",
             f"[{a}][{b}][{tag}mf]maskedmerge[{out}]",
         ]
-    acc = f"color=c={accent}:s={w}x{h}:r={fps:g}:d={n / fps:.6f},format=yuv420p,setsar=1,{_grid(fps)}[{tag}c]"
+    acc = f"color=c={accent}:s={w}x{h}:r={fps:g}:d={n / fps:.6f},{ACCENT_TO_709},setsar=1,{_grid(fps)}[{tag}c]"
     if style == "edge_sweep":
         bw = SIGNATURES["edge_sweep"]["geometry"]["band_width"]
         edge = f"255*clip(W*{e}-X,0,1)"

@@ -17,7 +17,32 @@ plan as sourced, dated assumptions.
 Every deliverable mp4 — `campaign_render`, the brand bookends around it, `campaign_produce_video`'s
 review cut, and montages — is H.264 (libx264 `-preset slow`), yuv420p, `+faststart`, at
 **crf 16**: the same quality as the `capture: device` master, so a 2K take's smallest text
-stays crisp at 100 %. Pass `crf` to choose a smaller file on purpose.
+stays crisp at 100 %. Pass `crf` to choose a smaller file on purpose; a `crf` above 20 comes back
+with a warning that small text may soften.
+
+**Colour: Rec.709, converted and tagged.** A browser screenshot is sRGB. Before #72 every encode
+converted it with ffmpeg's default BT.601 matrix and left the stream untagged, and players and
+platform transcoders that assume BT.709 for HD shifted the brand colours. Now the capture encode,
+renders, bookends and montages all convert with the BT.709 matrix into limited range and then tag
+the frames and the H.264 header (`master.py`). An older BT.601 take converts correctly when it's
+re-rendered.
+
+**The master check.** Every mp4 render, montage and produced video is checked from the file, and
+the result is stored on the asset as `meta.master` and shown as one line in the reply:
+
+- progressive H.264, yuv420p, limited-range Rec.709 tags, square pixels;
+- a constant frame cadence (every frame step is 1/fps);
+- the colour codes in the first coded H.264 header and in the MP4 colour box both say limited
+  Rec.709 (a file can report Rec.709 in ffprobe's merged view while one of them says
+  "unspecified");
+- with audio: AAC 48 kHz stereo that starts with the first picture.
+
+A failed check doesn't fail a render; it's a `⚠ master:` line naming each problem. In
+`campaign_produce_video` it's one of the self-review gates. The checks are ported from Cinetic
+Studio's `review.py` (MIT).
+
+**Frame rate.** A take shot at 60 fps (`capture: {scale: device, fps: 60}`) renders at 60 fps unless
+the output names an `fps`, so pointer glides and scrolls stay smooth. Other takes render at 30.
 
 A byte ceiling never degrades a deliverable silently:
 

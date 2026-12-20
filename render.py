@@ -72,7 +72,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from . import deps, limits
+from . import deps, limits, master
 
 FORMATS = ("mp4", "gif", "poster")
 Runner = Callable[[list[str]], subprocess.CompletedProcess]
@@ -180,7 +180,7 @@ def probe(path: str | Path, runner: Runner | None = None) -> dict[str, Any]:
             "-select_streams",
             "v:0",
             "-show_entries",
-            "stream=width,height,duration:format=duration",
+            "stream=width,height,duration,avg_frame_rate:format=duration",
             "-of",
             "json",
             str(p),
@@ -208,7 +208,24 @@ def probe(path: str | Path, runner: Runner | None = None) -> dict[str, Any]:
         "height": int(stream.get("height") or 0),
         "duration_s": round(float(dur or 0), 3),
         "size_bytes": p.stat().st_size if p.exists() else 0,
+        "fps": _rate(stream.get("avg_frame_rate")),
     }
+
+
+def _rate(value: Any) -> float:
+    """``"60/1"`` → 60.0; anything unreadable → 0.0."""
+    try:
+        num, _, den = str(value or "").partition("/")
+        d = float(den or 1)
+        return round(float(num) / d, 3) if d else 0.0
+    except ValueError:
+        return 0.0
+
+
+def default_fps(source: dict[str, Any]) -> int:
+    """An output's frame rate when the spec names none: 60 for a 60 fps take (``capture: {fps:
+    60}``), so smooth pointer glides and scrolls survive the cut; 30 otherwise."""
+    return 60 if 59 <= float(source.get("fps") or 0) <= 61 else 30
 
 
 def _num(v: Any) -> float | None:
@@ -491,6 +508,11 @@ def normalize_output(spec: dict[str, Any], marks: dict[str, float], duration: fl
             raise RenderError(f"output {name}: fps must be a number") from None
         if not 1 <= fps <= MAX_FPS:  # also rejects NaN
             raise RenderError(f"output {name}: fps {spec['fps']} is outside 1..{MAX_FPS}")
+    if fmt == "mp4" and crf is not None and crf > QUALITY_FLOOR_CRF:
+        warnings.append(
+            f"crf {crf} is above the deliverable floor ({QUALITY_FLOOR_CRF}): small text may soften — "
+            f"leave crf out (it's {DELIVERABLE_CRF}) unless a smaller file matters more than sharpness"
+        )
     from . import captions as capmod
 
     caps = capmod.normalize(spec.get("captions"), marks, name)
@@ -743,10 +765,10 @@ def mp4_cmd(
     motion: str = "",
 ) -> list[str]:
     inputs, graph = _with_captions(base_filter, fps, caps, motion)
-    fc = f"{graph}format=yuv420p[out]"
+    fc = f"{graph}{master.COLOR_FILTER}[out]"
     return [
         ff, "-y", "-hide_banner", "-loglevel", "error", "-i", src, *inputs, "-filter_complex", fc, "-map", "[out]",
-        "-an", "-c:v", "libx264", "-preset", "slow", "-crf", str(crf), "-pix_fmt", "yuv420p",
+        "-an", "-c:v", "libx264", "-preset", "slow", "-crf", str(crf), "-pix_fmt", "yuv420p", *master.ENCODE_TAGS,
         "-movflags", "+faststart", dst,
     ]  # fmt: skip
 
@@ -938,7 +960,7 @@ def render_output(
                 if degrading and attempts and attempts[-1]["size_bytes"] <= (spec.get("limit_bytes") or 0):
                     break  # it already fits the platform cap; only a tighter bare max_bytes is unmet
                 base = timeline_filter(segs, spec["crop"], width if width != src_w else None)
-                fps = spec["fps"] or 30
+                fps = spec["fps"] or default_fps(source)
                 caps = caps_for(width if width != src_w else None, fps) if caps_for else None
                 motion = motion_for(width if width != src_w else None, fps)
                 _ff(runner, mp4_cmd(ff, src, str(dst), base, crf=crf, fps=fps, caps=caps, motion=motion))
@@ -996,6 +1018,7 @@ def render_output(
         "violations": violations,
         "warnings": warnings,
         "format": spec["format"],
+        "fps": (spec["fps"] or default_fps(source)) if spec["format"] == "mp4" else spec["fps"],
         # what was burned in: {text, start, end} (source s — pass back to re-render) + out_start/out_end
         "captions": timed,
         "caption_engine": art.engine if (art is not None and timed) else "",

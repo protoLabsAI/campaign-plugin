@@ -33,7 +33,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from . import deps, render
+from . import deps, master, render
 
 
 class CaptureError(RuntimeError):
@@ -82,13 +82,14 @@ def cfr_schedule(times: list[float], end_s: float, fps: float) -> list[int]:
 
 
 def encode_cmd(ff: str, pattern: str, dst: str, *, fps: int, crf: int, width: int, height: int) -> list[str]:
-    # JPEG frames are full-range (yuvj420p); convert to limited (tv) range so the mp4 is plain
-    # yuv420p — the yuvj formats are deprecated and some players mis-handle them.
-    vf = f"scale={width}:{height}:flags=lanczos:in_range=pc:out_range=tv,format=yuv420p"
+    # JPEG frames are full-range BT.601 (yuvj420p); convert to limited-range BT.709 and tag it
+    # (master.py), so the mp4 is plain yuv420p — the yuvj formats are deprecated and some players
+    # mis-handle them — and HD players don't shift the brand colours.
+    vf = master.color_filter(f"{width}:{height}:flags=lanczos:in_range=pc")
     return [
         ff, "-y", "-hide_banner", "-loglevel", "error", "-framerate", str(fps), "-start_number", "0",
         "-i", pattern, "-vf", vf, "-an", "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
-        "-pix_fmt", "yuv420p", "-color_range", "tv", "-r", str(fps), "-movflags", "+faststart", dst,
+        "-pix_fmt", "yuv420p", *master.ENCODE_TAGS, "-r", str(fps), "-movflags", "+faststart", dst,
     ]  # fmt: skip
 
 

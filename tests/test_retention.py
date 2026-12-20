@@ -532,6 +532,9 @@ def test_retention_routes(client, c):
 def test_the_gallery_flags_stale_and_pruned_rows(client, c):
     rfr = _asset(c, "renders/r/r.mp4", "ready_for_review", days=3650)
     new = _asset(c, "renders/n/n.mp4", "ready_for_review", days=0)
+    # The gallery reads staleness against the real clock, not NOW: date "new" today, or it ages
+    # past STALE_REVIEW_DAYS two weeks after NOW and the test starts failing on its own.
+    _age(new["id"], 0, now=datetime.now(UTC))
     old = _asset(c, "renders/o/o.mp4", "rendered", days=3650)
     store.update_asset(old["id"], status="superseded", superseded_by=[new["id"]])
     _age(old["id"], 3650)

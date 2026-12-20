@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from campaign import captions, deps, montage, render
+from campaign import captions, deps, master, montage, render
 from conftest import have_chromium, have_ffmpeg
 
 MARKS = {"start": 0.0, "typed": 2.0, "sent": 4.0, "card": 6.0, "board": 8.0, "end": 10.0}
@@ -182,7 +182,7 @@ def test_render_overlays_each_caption_in_its_output_window_after_the_cut(tmp_pat
     cmd = cmds[0]
     fc = cmd[cmd.index("-filter_complex") + 1]
     assert cmd.count("-loop") == 3 and art.sizes == [(1280, 720)]
-    assert "[base]fps=30[cfps]" in fc and fc.endswith(";[framed]format=yuv420p[out]")
+    assert "[base]fps=30[cfps]" in fc and fc.endswith(";[framed]" + master.COLOR_FILTER + "[out]")
     starts = [float(x) for x in re.findall(r"PTS-STARTPTS\+([0-9.]+)/TB", fc)]
     assert starts == pytest.approx([c["out_start"] for c in r["captions"]], abs=1e-3)
     durs = [float(cmd[i + 1]) for i, a in enumerate(cmd) if a == "-t"]

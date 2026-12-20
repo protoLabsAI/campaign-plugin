@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from campaign import deps, render, shotscript
+from campaign import deps, master, render, shotscript
 from conftest import have_ffmpeg
 
 MARKS = {"start": 1.0, "typed": 3.0, "dialog": 7.0, "end": 9.0}
@@ -218,7 +218,8 @@ def test_mp4_command_is_h264_yuv420p_faststart():
     joined = " ".join(cmd)
     for flag in ("-c:v libx264", "-pix_fmt yuv420p", "-movflags +faststart", "-crf 23", "-an"):
         assert flag in joined
-    assert "fps=30,format=yuv420p[out]" in joined
+    assert "fps=30," + master.COLOR_FILTER + "[out]" in joined
+    assert "-color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv" in joined
 
 
 def test_gif_command_uses_palettegen_and_paletteuse():

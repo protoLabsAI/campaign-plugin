@@ -119,7 +119,7 @@ def test_assemble_links_one_frame_per_tick_and_encodes_h264(tmp_path, monkeypatc
     assert ff.seq == [b"\xff\xd8f0.jpg"] * 4 + [b"\xff\xd8f1.jpg"] * 6
     cmd = " ".join(ff.cmds[0])
     for bit in ("-framerate 10", "-c:v libx264", "-crf 16", "-pix_fmt yuv420p", "+faststart", "-r 10",
-                "scale=2560:1600:flags=lanczos:in_range=pc:out_range=tv,format=yuv420p"):  # fmt: skip
+                "scale=2560:1600:flags=lanczos:in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p", "-color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv"):  # fmt: skip
         assert bit in cmd
     assert not man.parent.exists(), "the frames are removed once the mp4 exists"
 

@@ -48,7 +48,7 @@ naming the key, the allowed set and the likely intent (`'ramps' → did you mean
 | `speed` | ramps `[{from, to, factor, ease}]` — source seconds or marks |
 | `continuous` | default `true`: warn on ramps that read as jump cuts |
 | `crop` | `{x, y, width, height}` in source pixels |
-| `width`, `fps`, `crf` | output size, frame rate, quality (crf 16 default) |
+| `width`, `fps`, `crf` | output size, frame rate (the take's 60 fps, else 30), quality (crf 16 default; above 20 warns) |
 | `limit`, `max_bytes` | a hard-limit id (`campaign_limits`) and/or a byte ceiling |
 | `at` | a poster's frame |
 | `bookends` | mp4: `brand` (default) or `none` |

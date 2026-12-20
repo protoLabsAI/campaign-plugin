@@ -19,6 +19,7 @@ from typing import Annotated, Any
 from langchain_core.tools import tool
 
 from . import cards, deps, limits, look, montage, pacing, paths, produce, render, sandbox, shoot, shotscript, store
+from . import master as mastering
 from . import intro as intromod
 from . import captions as captionsmod
 from . import outro as outromod
@@ -1227,7 +1228,7 @@ def build_tools(registry):
         speed ramps' clock), mapped through the ramps; each stays up ≥ 1.8 s of output (extended
         with a warning), wraps to ≤ 2 lines, never on the bookend cards; position top moves one
         off something it would cover (default bottom). An unknown key anywhere in
-        a spec is refused with the allowed keys (nothing renders). mp4 is H.264 (preset slow)/yuv420p/faststart at crf 16 —
+        a spec is refused with the allowed keys (nothing renders). mp4 is H.264 (preset slow)/yuv420p/Rec.709/faststart at crf 16 —
         deliverable quality — unless you pass crf. A platform limit that caps bytes steps an mp4's CRF then
         width until it fits and warns when that went past crf 20; a bare max_bytes only goes to crf 20 and,
         if still over, keeps the quality and warns instead. gif steps fps then width until it fits. Reports final size, dimensions and
@@ -1317,6 +1318,7 @@ def build_tools(registry):
             lines += [f"    ⚠ VIOLATES: {_clip(v, WARNING_PREVIEW)}" for v in r["violations"]]
             lines += [f"    ⚠ {_clip(w, WARNING_PREVIEW)}" for w in r["warnings"]]
             if spec["format"] == "mp4":
+                lines.append("    " + _master_line(a["id"]))
                 lines.append("    " + pacing.summary_line(store.get_asset(a["id"]) or a))
         if made and take["status"] in ("planned", "scripted", "captured"):
             store.update_asset(take["id"], status="rendered")
@@ -1566,6 +1568,8 @@ def build_tools(registry):
             "",
             "Cut sheet:",
             montage.cut_sheet(r["timeline"], r["expected_duration_s"]),
+            "",
+            _master_line(a["id"]),
         ]
         if r["violations"]:
             lines += ["", "⚠ " + "; ".join(r["violations"])]
@@ -1901,6 +1905,21 @@ def _caption_position(c: dict[str, Any]) -> dict[str, str]:
     return {"position": c["position"]} if c.get("position") not in (None, "bottom") else {}
 
 
+def _master_line(asset_id: int) -> str:
+    """Check a rendered mp4 against the web master preset (master.py), store the result on the
+    asset as ``meta.master`` and return its one-line summary. Never raises."""
+    a = store.get_asset(asset_id) or {}
+    path = a.get("path") or ""
+    if not path.endswith(".mp4"):
+        return ""
+    result = mastering.check(path)
+    try:
+        store.update_asset(asset_id, meta={**(a.get("meta") or {}), "master": result})
+    except ValueError:
+        pass
+    return mastering.summary_line(result)
+
+
 def _caption_meta(r: dict[str, Any]) -> dict[str, Any]:
     """What a render burned in, on its asset: ``captions`` re-passable as-is (source seconds),
     ``caption_timing`` the output windows actually used."""
@@ -1932,7 +1951,7 @@ def _bookend_render(
         return ""
     title = spec["title"] or a["title"]
     opts = {"name": f"{spec['name']}-bookends", "title": title, "size": f"{r['width'] // 2 * 2}x{r['height'] // 2 * 2}",
-            "fps": spec["fps"] or 30, "poster": False, "limit": spec["limit"] or "", "max_bytes": spec["max_bytes"],
+            "fps": r.get("fps") or spec["fps"] or 30, "poster": False, "limit": spec["limit"] or "", "max_bytes": spec["max_bytes"],
             "crf": spec["crf"], **({"bookends": "short"} if short else {})}  # fmt: skip
     try:
         m = montage.render_montage(c["id"], [{"clip": a["id"]}], opts, out_dir / "bookends")

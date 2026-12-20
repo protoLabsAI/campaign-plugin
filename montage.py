@@ -59,6 +59,7 @@ from typing import Any, Callable
 
 from . import brand as brandmod
 from . import deps, limits, render, store
+from . import master as mastering
 from . import intro as intromod
 from . import outro as outromod
 from . import transitions as trmod
@@ -1166,7 +1167,9 @@ def build_graph(
     args: list[str] = []
     parts: list[str] = []
     n_in = 0
-    norm = "setsar=1,format=yuv420p,settb=AVTB"
+    # Every item (clip, card, label overlay) converts to BT.709 here, so the transitions blend
+    # frames that share one matrix and the final conversion is a no-op (master.py, #72).
+    norm = f"setsar=1,{mastering.COLOR_FILTER},settb=AVTB"
     # Every stream that meets an xfade must DECLARE a constant frame rate (ffmpeg ≥ 7 refuses
     # 1/0 — what overlay, concat and trim chains can leave behind), on one common timebase.
     cfr = f"fps={_fmt(fps)},settb=AVTB"
@@ -1283,7 +1286,7 @@ def build_graph(
             )
             acc_len += L - d
         acc = nxt
-    parts.append(f"{acc}format=yuv420p[out]")
+    parts.append(f"{acc}{mastering.COLOR_FILTER}[out]")
     return args, ";".join(parts)
 
 
@@ -1291,7 +1294,7 @@ def master_cmd(ff: str, args: list[str], graph: str, dst: str, fps: float) -> li
     return [
         ff, "-y", "-hide_banner", "-loglevel", "error", *args, "-filter_complex", graph, "-map", "[out]",
         "-an", "-r", _fmt(fps), "-c:v", "libx264", "-preset", "veryfast", "-crf", str(MASTER_CRF),
-        "-pix_fmt", "yuv420p", dst,
+        "-pix_fmt", "yuv420p", *mastering.ENCODE_TAGS, dst,
     ]  # fmt: skip
 
 
@@ -1315,7 +1318,8 @@ def encode_cmd(ff: str, src: str, dst: str, *, crf: int, bitrate: int | None = N
     """The shipped mp4: H.264 High, yuv420p, square pixels, moov up front."""
     cmd = [
         ff, "-y", "-hide_banner", "-loglevel", "error", "-i", src, "-an", "-c:v", "libx264",
-        "-preset", "slow", "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        "-preset", "slow", "-profile:v", "high", "-pix_fmt", "yuv420p", *mastering.ENCODE_TAGS,
+        "-movflags", "+faststart",
     ]  # fmt: skip
     if bitrate:
         cmd += ["-b:v", str(bitrate), "-maxrate", str(bitrate), "-bufsize", str(bitrate * 2)]
