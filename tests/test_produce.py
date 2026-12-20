@@ -194,7 +194,15 @@ def test_one_request_runs_to_a_delivered_self_reviewed_video(world, tmp_path):
     job = _start(world, deliver_dir=str(tmp_path / "out"))
     assert job["status"] == "done", job["reasons"]
     gates = {g["id"]: g for g in job["gates"]}
-    assert set(gates) == {"resolution", "final_caption", "intro", "no_blank_frames", "size_budget", "review_assets"}
+    assert set(gates) == {
+        "resolution",
+        "final_caption",
+        "intro",
+        "no_blank_frames",
+        "size_budget",
+        "review_assets",
+        "master",
+    }
     assert all(g["ok"] for g in gates.values())
     seq = world.renders[0]["seq"]
     assert seq[0] == {"intro": {"card": {"title": "protoAgent in 85 seconds", "subtitle": "How it fits together",

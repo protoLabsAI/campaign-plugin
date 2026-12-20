@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import deps, limits, montage, paths, render, shoot, shotscript, store
+from . import master as mastering
 
 log = logging.getLogger("protoagent.plugins.campaign")
 
@@ -86,6 +87,7 @@ class Hooks:
 
     shoot: Callable[[dict[str, Any], Path], dict[str, Any]] | None = None
     render_montage: Callable[..., dict[str, Any]] | None = None
+    master: Callable[[str], dict[str, Any]] | None = None  # master.check
     ff: Callable[[list[str]], subprocess.CompletedProcess] = _ff_bytes  # raw bytes out
     page_renderer: Callable[[str, int, int, Path], str] | None = None
     save_media: Callable[[str, str, dict], Any] | None = None
@@ -850,6 +852,9 @@ def review(
     else:
         gates.append(_gate("no_blank_frames", "no blank / near-black frames in the walkthrough", False,
                            "the walkthrough clip isn't in the rendered timeline"))  # fmt: skip
+    checked = (hooks.master or mastering.check)(final.get("path") or "")
+    gates.append(_gate("master", "Rec.709 H.264 master, constant frame rate",
+                       not checked.get("measured") or checked.get("ok"), mastering.summary_line(checked)))  # fmt: skip
     row = limits.get(GH_LIMIT) or {}
     over = list(gh.get("violations") or [])
     gates.append(_gate("size_budget", f"GitHub variant ≤ {limits.human_bytes(row.get('max_bytes'))}", not over,

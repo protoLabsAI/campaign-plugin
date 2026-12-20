@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Every mp4 is Rec.709 (#72).** The capture encode, renders, bookends and montages convert with
+  the BT.709 matrix into limited range and tag the frames and the H.264 header. They used to
+  convert with BT.601 and go out untagged, so brand colours shifted in players and after upload.
+  Older BT.601 takes convert correctly when re-rendered.
+- **A master check on every mp4.** Renders, montages and produced videos are checked from the
+  file: progressive H.264, yuv420p, Rec.709 tags in both the H.264 header and the MP4 colour box,
+  square pixels, a constant frame cadence, and AAC 48 kHz stereo in sync when there's audio. The
+  result is one line in the reply and `meta.master` on the asset, and a self-review gate in
+  `campaign_produce_video`. Ported from Cinetic Studio's `review.py` (MIT).
+- **60 fps end to end.** A take shot at `fps: 60` renders (and gets its bookends) at 60 fps unless
+  the output names an `fps`.
+- **A `crf` above 20 warns** that small text may soften.
+
 ## 0.10.0
 
 - **`zooms` on `campaign_render`.** `zooms: [{start, end?, x, y, factor, ease?}]` adds eased

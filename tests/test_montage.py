@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from campaign import deps, limits, montage, paths, render, store
+from campaign import deps, limits, master, montage, paths, render, store
 from conftest import have_chromium, have_ffmpeg
 
 LOOK = {
@@ -280,19 +280,21 @@ def test_filter_graph_normalises_every_item_and_chains_the_transitions():
     assert args[:6] == ["-ss", "1", "-t", "4.6", "-i", "/m/c1.mp4"], "the take is trimmed at its ENDS only"
     assert ["-loop", "1", "-framerate", "30", "-t", "2", "-i", "/w/card02.png"] == args[12:20]
     chains = graph.split(";")
-    assert chains[0].startswith("[0:v]setpts=(PTS-STARTPTS)/1.5,fps=30,null,setsar=1,format=yuv420p,settb=AVTB")
+    assert chains[0].startswith(
+        "[0:v]setpts=(PTS-STARTPTS)/1.5,fps=30,null,setsar=1," + master.COLOR_FILTER + ",settb=AVTB"
+    )
     assert (
         "tpad=stop_mode=clone:stop_duration=1,trim=end_frame=90,setpts=PTS-STARTPTS,fps=30,settb=AVTB[v0]" in chains[0]
     )
     assert "pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x0d0f14" in chains[1], "the 1280×800 clip is letterboxed"
     assert "zoompan=z='1+0.04*on/60'" in chains[2] and "s=1920x1080" in chains[2]
     # The colour wipe: a colour source in the NEXT clip's theme colour, then two hard-edged wipes.
-    assert "color=c=0x22c55e:s=1920x1080:r=30:d=0.45,setsar=1,format=yuv420p,settb=AVTB[c1]" in graph
+    assert "color=c=0x22c55e:s=1920x1080:r=30:d=0.45,setsar=1," + master.COLOR_FILTER + ",settb=AVTB[c1]" in graph
     assert "[v0][c1]xfade=transition=wiperight:duration=0.225:offset=2.775[w1]" in graph
     assert "[w1][v1]xfade=transition=wiperight:duration=0.225:offset=3[x1]" in graph
     assert "[x1][v2]xfade=transition=slideleft:duration=0.5:offset=6.5[x2]" in graph
     assert "[x2][v3]concat=n=2:v=1:a=0,fps=30,settb=AVTB[x3]" in graph
-    assert graph.endswith("[x3]format=yuv420p[out]")
+    assert graph.endswith("[x3]" + master.COLOR_FILTER + "[out]")
 
 
 def test_labels_are_drawtext_lower_thirds_or_png_overlays():
@@ -573,6 +575,8 @@ def test_real_montage_of_three_clips_and_a_card_with_colour_wipes(tmp_path):
     with open(r["path"], "rb") as fh:
         head = fh.read(64 * 1024)
     assert head.find(b"moov") < head.find(b"mdat"), "faststart: the moov atom comes first"
+    checked = master.check(r["path"])
+    assert checked["ok"], checked["problems"]  # Rec.709 tags, constant cadence (#72)
     assert Path(r["poster"]).is_file()
 
     mp4 = Path(r["path"])
