@@ -35,16 +35,12 @@ def test_parse_headers_reads_the_coded_header_and_the_colour_box():
 
 
 def test_a_bt601_coded_header_behind_a_709_box_is_named():
-    trace = TRACE_709.replace(
-        "00000001 = 1\n[trace_headers @ 0x9eb400050] 103", "00000110 = 6\n[trace_headers @ 0x9eb400050] 103"
-    )
-    trace = trace.replace(
-        "matrix_coefficients                                  00000001 = 1",
-        "matrix_coefficients                                  00000110 = 6",
-    )
+    bt601 = "matrix_coefficients                                  00000110 = 6"
+    trace = TRACE_709.replace("matrix_coefficients                                  00000001 = 1", bt601)
     coded, container = master.parse_headers(trace)
+    assert coded["matrix_coefficients"] == 6 and coded["transfer_characteristics"] == 1
     problems, complete = master.header_problems(coded, container)
-    assert complete and len(problems) == 1 and "H.264 header" in problems[0] and "matrix_coefficients=6" in problems[0]
+    assert complete and problems == ["the H.264 header isn't limited Rec.709 (matrix_coefficients=6)"]
 
 
 def test_preset_names_each_wrong_field():
@@ -151,3 +147,89 @@ def test_real_render_of_an_untagged_bt601_take_is_a_passing_rec709_master(tmp_pa
     assert after["fps"] == 60 and after["frames"] >= 110
     got = _rgb(Path(r["path"]))
     assert all(abs(a - b) <= 6 for a, b in zip(got, brand)), got
+
+
+def test_a_capped_60fps_render_stays_at_30():
+    assert render.default_fps({"fps": 60.0}, capped=True) == 30
+    assert render.default_fps({"fps": 60.0}) == 60
+
+
+def test_a_failing_master_fails_the_produce_gate(tmp_path, monkeypatch):
+    from campaign import produce
+
+    from test_produce import World, _start
+
+    monkeypatch.setattr(produce.render, "probe", lambda p, *a: {"width": 2560, "height": 1440, "duration_s": 89.6,
+                                                                "size_bytes": 10})  # fmt: skip
+    w = World(tmp_path)
+    bad = {"measured": True, "ok": False, "problems": ["video color_space is bt470bg, expected bt709"], "fps": 30}
+    hooks = w.hooks()
+    hooks.master = lambda path: bad
+    job = _start(w, hooks=hooks)
+    gate = next(g for g in job["gates"] if g["id"] == "master")
+    assert gate["ok"] is False and "bt470bg" in gate["detail"]
+    assert job["status"] == "needs_review"
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not have_ffmpeg(), reason="ffmpeg/ffprobe not installed")
+def test_real_campaign_render_stores_the_master_check_on_the_asset(tmp_path, monkeypatch, registry):
+    import campaign
+    from campaign import paths, store
+
+    monkeypatch.setattr(deps, "ffmpeg", lambda: shutil.which("ffmpeg"))
+    monkeypatch.setattr(deps, "ffprobe", lambda: shutil.which("ffprobe"))
+    campaign.register(registry)
+    c = store.create_campaign("Launch")
+    take = paths.campaign_dir(c["id"], "Launch") / "take.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=3",
+         "-pix_fmt", "yuv420p", "-c:v", "libx264", str(take)],
+        check=True,
+    )  # fmt: skip
+    a = store.add_asset(c["id"], "clip", "take", path=str(take), status="captured")
+    out = registry.tool("campaign_render").invoke(
+        {"asset_id": a["id"], "outputs": [{"name": "c", "format": "mp4", "bookends": "none"}]}
+    )
+    assert "master ✓ H.264 yuv420p, Rec.709" in out, out
+    clip = next(x for x in store.list_assets(c["id"]) if x["id"] != a["id"] and x["kind"] == "clip")
+    assert clip["meta"]["master"]["ok"] is True and clip["meta"]["master"]["fps"] == 30
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not have_ffmpeg(), reason="ffmpeg/ffprobe not installed")
+def test_real_caption_accent_keeps_its_colour_on_a_rec709_take(tmp_path, monkeypatch):
+    """A caption PNG (RGB) overlaid on a BT.709 take must not go through a BT.601 conversion."""
+    from campaign import captions, montage
+    from conftest import have_chromium
+
+    ff = shutil.which("ffmpeg")
+    monkeypatch.setattr(deps, "ffmpeg", lambda: ff)
+    monkeypatch.setattr(deps, "ffprobe", lambda: shutil.which("ffprobe"))
+    look = {"colors": {"bg": "#101010", "fg": "#ffffff", "accent": "#ff6a00"}, "fonts": {}}
+    if "drawtext" in montage.ffmpeg_filters(ff) and montage.find_font()[0]:
+        art = captions.Art(tmp_path / "art", engine="auto", look=look)
+    elif have_chromium():
+        art = captions.Art(tmp_path / "art", engine="html", look=look)
+    else:
+        pytest.skip("neither drawtext nor Chromium — captions can't be drawn here")
+    take = tmp_path / "take.mp4"
+    subprocess.run(
+        [ff, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x202020:s=640x360:r=30:d=3", "-vf",
+         master.COLOR_FILTER, "-c:v", "libx264", "-crf", "10", *master.ENCODE_TAGS, str(take)],
+        check=True,
+    )  # fmt: skip
+    source = render.probe(take)
+    spec = render.normalize_output(
+        {"name": "cap", "format": "mp4", "bookends": "none", "captions": [{"text": "Colour", "start": 0.2, "end": 2.8}]},
+        {}, source["duration_s"],
+    )  # fmt: skip
+    r = render.render_output(take, tmp_path / "out", spec, marks={}, source=source, caption_art=art)
+    g = captions.geometry(640, 360, 1)
+    x, y = g["x"] - g["pad"] - g["bar"] + 1, g["y"] + g["size"] // 2
+    raw = subprocess.run(
+        [ff, "-v", "error", "-ss", "1.5", "-i", r["path"], "-frames:v", "1", "-vf", f"crop=2:2:{x // 2 * 2}:{y // 2 * 2},scale=1:1",
+         "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+        capture_output=True, check=True,
+    ).stdout  # fmt: skip
+    assert all(abs(a - b) <= 10 for a, b in zip(raw[:3], (0xFF, 0x6A, 0x00))), tuple(raw[:3])

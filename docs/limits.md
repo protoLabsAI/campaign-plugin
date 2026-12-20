@@ -27,8 +27,9 @@ renders, bookends and montages all convert with the BT.709 matrix into limited r
 the frames and the H.264 header (`master.py`). An older BT.601 take converts correctly when it's
 re-rendered.
 
-**The master check.** Every mp4 render, montage and produced video is checked from the file, and
-the result is stored on the asset as `meta.master` and shown as one line in the reply:
+**The master check.** Every mp4 render and montage is checked from the file; the result is stored
+on the asset as `meta.master` and shown as one line in the reply. A produced video's check is its
+`master` self-review gate (kept with the other gates in the job and on the asset's `meta.gates`):
 
 - progressive H.264, yuv420p, limited-range Rec.709 tags, square pixels;
 - a constant frame cadence (every frame step is 1/fps);
@@ -42,7 +43,9 @@ A failed check doesn't fail a render; it's a `⚠ master:` line naming each prob
 Studio's `review.py` (MIT).
 
 **Frame rate.** A take shot at 60 fps (`capture: {scale: device, fps: 60}`) renders at 60 fps unless
-the output names an `fps`, so pointer glides and scrolls stay smooth. Other takes render at 30.
+the output names an `fps`, so pointer glides and scrolls stay smooth. Other takes render at 30. Under
+a byte cap (`limit` / `max_bytes`) it renders at 30 with a warning, because the size ladder trades
+CRF and width, not frame rate; `fps: 60` keeps 60 on purpose.
 
 A byte ceiling never degrades a deliverable silently:
 

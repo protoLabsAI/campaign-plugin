@@ -214,17 +214,18 @@ def probe(path: str | Path, runner: Runner | None = None) -> dict[str, Any]:
 
 def _rate(value: Any) -> float:
     """``"60/1"`` → 60.0; anything unreadable → 0.0."""
-    try:
-        num, _, den = str(value or "").partition("/")
-        d = float(den or 1)
-        return round(float(num) / d, 3) if d else 0.0
-    except ValueError:
-        return 0.0
+    from . import master
+
+    return round(master._rate(value), 3)
 
 
-def default_fps(source: dict[str, Any]) -> int:
+def default_fps(source: dict[str, Any], *, capped: bool = False) -> int:
     """An output's frame rate when the spec names none: 60 for a 60 fps take (``capture: {fps:
-    60}``), so smooth pointer glides and scrolls survive the cut; 30 otherwise."""
+    60}``), so smooth pointer glides and scrolls survive the cut; 30 otherwise. Under a byte cap
+    (``capped``) it stays 30: the size ladder steps CRF and width, never fps, so twice the frames
+    would cost picture quality instead (``fps: 60`` on the output keeps 60 on purpose)."""
+    if capped:
+        return 30
     return 60 if 59 <= float(source.get("fps") or 0) <= 61 else 30
 
 
@@ -960,7 +961,7 @@ def render_output(
                 if degrading and attempts and attempts[-1]["size_bytes"] <= (spec.get("limit_bytes") or 0):
                     break  # it already fits the platform cap; only a tighter bare max_bytes is unmet
                 base = timeline_filter(segs, spec["crop"], width if width != src_w else None)
-                fps = spec["fps"] or default_fps(source)
+                fps = spec["fps"] or default_fps(source, capped=bool(spec["max_bytes"]))
                 caps = caps_for(width if width != src_w else None, fps) if caps_for else None
                 motion = motion_for(width if width != src_w else None, fps)
                 _ff(runner, mp4_cmd(ff, src, str(dst), base, crf=crf, fps=fps, caps=caps, motion=motion))
@@ -995,6 +996,11 @@ def render_output(
     warnings = list(spec.get("warnings") or []) + cap_warnings
     if spec["format"] == "mp4" and attempts:
         warnings += quality_notes(spec, attempts, src_w, info["size_bytes"])
+        if not spec["fps"] and spec["max_bytes"] and default_fps(source) == 60:
+            warnings.append(
+                "a 60 fps take rendered at 30 fps under the size cap (the cap's ladder trades CRF and width, "
+                "not frame rate); pass fps: 60 to keep 60 and spend the bytes on motion"
+            )
     over = bool(spec["max_bytes"] and info["size_bytes"] > spec["max_bytes"])
     if over and spec["format"] == "mp4" and not (spec.get("limit_bytes") and info["size_bytes"] > spec["limit_bytes"]):
         over = False  # over a bare max_bytes only: quality_notes said so; not a hard-limit violation
@@ -1018,7 +1024,9 @@ def render_output(
         "violations": violations,
         "warnings": warnings,
         "format": spec["format"],
-        "fps": (spec["fps"] or default_fps(source)) if spec["format"] == "mp4" else spec["fps"],
+        "fps": (spec["fps"] or default_fps(source, capped=bool(spec["max_bytes"])))
+        if spec["format"] == "mp4"
+        else spec["fps"],
         # what was burned in: {text, start, end} (source s — pass back to re-render) + out_start/out_end
         "captions": timed,
         "caption_engine": art.engine if (art is not None and timed) else "",
