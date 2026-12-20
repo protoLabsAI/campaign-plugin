@@ -44,6 +44,7 @@ TOOLS = {
     "campaign_card",
     "campaign_view",
     "campaign_pacing",
+    "campaign_score",
     "campaign_montage",
     "campaign_storyboard",
     "campaign_produce_video",

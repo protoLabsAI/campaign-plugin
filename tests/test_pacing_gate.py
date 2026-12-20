@@ -1,0 +1,163 @@
+"""The pacing gate (#67): channel length budgets, holds that keep a long or static clip out of review,
+the weakest-window report and the words-only script read (after Cinetic Studio's tempo review)."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+
+import campaign
+import pytest
+from campaign import deps, paths, pacing, render, store
+from conftest import have_ffmpeg
+
+
+def _by_rule(rows):
+    return {r["rule"]: r for r in rows}
+
+
+def _holds(**kw):
+    base = dict(duration=20.0, total=20.0, changed=[1.0 + i for i in range(18)], captions=[], bookend_share=0.0,
+                bookends="none")  # fmt: skip
+    return pacing.holds(**{**base, **kw})
+
+
+# ── pure rules ───────────────────────────────────────────────────────────────
+def test_a_busy_short_clip_is_not_held():
+    assert _holds() == []
+
+
+def test_a_long_static_clip_is_held_naming_each_measurement():
+    held = _holds(
+        duration=98.0, total=98.0, changed=[8.0, 8.1, 40.0],
+        captions=[{"text": "Watch", "out_start": 0.0, "out_end": 116.0}],
+    )  # fmt: skip
+    text = " | ".join(held)
+    assert "nothing visibly changes in the first 8.0s" in text
+    assert "58.0s with no visible change at 40.0–98.0s" in text
+    assert "caption 1 stays up 116.0s" in text
+    assert "98.0s long for a teaser (budget 30s, hold past 60s" in text
+
+
+def test_a_longer_channel_lifts_the_length_hold_and_bookends_are_checked():
+    assert not any("long for" in h for h in _holds(total=150.0, duration=150.0, channel="walkthrough",
+                                                    changed=[1.0 + i for i in range(149)]))  # fmt: skip
+    assert any("bookends are 50%" in h for h in _holds(bookend_share=0.5))
+    # opening on the brand intro is a warn (use bookends: short), not a hold
+    assert _holds(changed=[9.0 + i for i in range(11)], bookends="brand") == []
+
+
+def test_unmeasured_frames_never_hold():
+    assert _holds(changed=None) == []
+
+
+def test_the_length_rule_follows_the_channel():
+    rows = _by_rule(
+        pacing.rules(duration=40.0, changed=[1.0], captions=[], bookend_share=0.0, bookends="none", channel="x")
+    )
+    assert rows["length"]["status"] == "pass" and "an x wants 15–45s" in rows["length"]["detail"]
+    rows = _by_rule(pacing.rules(duration=40.0, changed=[1.0], captions=[], bookend_share=0.0, bookends="none"))
+    assert rows["length"]["status"] == "warn" and "a teaser wants 15–30s" in rows["length"]["detail"]
+
+
+def test_windows_find_the_weakest_and_strongest_stretch():
+    samples = [(round((i + 1) / 10, 2), 0.2 if i < 30 else (0.0 if i < 60 else 0.05)) for i in range(99)]
+    w = pacing.windows(samples, 10.0)
+    assert 0.0 <= w["strongest"]["start"] < 1.1 and w["strongest"]["moving"] == pytest.approx(0.2)
+    assert 3.0 <= w["weakest"]["start"] <= 4.1 and w["weakest"]["moving"] == 0.0
+    assert pacing.windows(samples[:20], 2.0) is None, "too short for two windows"
+    assert "weakest 2s" in pacing.window_text(w)
+
+
+def test_the_script_reads_the_captions_alone_in_order():
+    caps = [
+        {"text": "Then this", "out_start": 4.0, "out_end": 6.0},
+        {"text": "First", "out_start": 1.0, "out_end": 3.0},
+    ]
+    assert pacing.script(caps) == ["1.0–3.0s  First", "4.0–6.0s  Then this"]
+    text = pacing.report_text({"rules": [], "script": pacing.script(caps), "held": ["x"], "windows": None})
+    assert "could a viewer explain the product" in text and "HELD from review — x" in text and "keep_pacing" in text
+
+
+def test_channel_comes_from_the_spec_or_the_kind():
+    assert pacing.channel_of({"meta": {"spec": {"channel": "linkedin"}}}) == "linkedin"
+    assert pacing.channel_of({"kind": "montage", "meta": {"output": {}}}) == "launch"
+    assert pacing.channel_of({"kind": "clip", "meta": {}}) == "teaser"
+
+
+def test_render_and_montage_refuse_an_unknown_channel():
+    with pytest.raises(render.RenderError, match="channel must be one of"):
+        render.normalize_output({"name": "a", "format": "mp4", "channel": "tiktok"}, {}, 10.0)
+    assert render.normalize_output({"name": "a", "format": "mp4", "channel": "x"}, {}, 10.0)["channel"] == "x"
+
+
+# ── the gate ─────────────────────────────────────────────────────────────────
+@pytest.fixture
+def tools(registry):
+    campaign.register(registry)
+    return registry
+
+
+def _held_clip():
+    c = store.create_campaign("Launch")
+    d = paths.campaign_dir(c["id"], "Launch")
+    p = d / "slow.mp4"
+    p.write_bytes(b"x" * 100)
+    a = store.add_asset(c["id"], "clip", "slow", path=str(p), status="rendered")
+    meta = {"pacing": {"held": ["58.0s with no visible change at 40.0–98.0s (hold past 10s)"]}}
+    store.update_asset(a["id"], meta=meta, notes="HELD by pacing: 58.0s with no visible change")
+    return a
+
+
+def test_a_held_clip_is_refused_for_review_until_kept_with_a_reason(tools):
+    a = _held_clip()
+    out = tools.tool("campaign_asset_update").invoke({"asset_id": a["id"], "status": "ready_for_review"})
+    assert "Not updated" in out and "pacing HELD it" in out and "58.0s with no visible change" in out
+    assert store.get_asset(a["id"])["status"] == "rendered"
+    out = tools.tool("campaign_asset_update").invoke(
+        {"asset_id": a["id"], "status": "ready_for_review", "keep_pacing": "a reading hold over the full reply"}
+    )
+    row = store.get_asset(a["id"])
+    assert row["status"] == "ready_for_review", out
+    assert row["meta"]["pacing_kept"]["reason"] == "a reading hold over the full reply"
+    assert row["notes"].startswith("Pacing held it; kept on purpose")
+
+
+def test_the_operator_can_still_approve_a_held_clip_they_were_shown():
+    a = _held_clip()
+    store.update_asset(a["id"], status="ready_for_review", allow_failed_take=False, meta={
+        **store.get_asset(a["id"])["meta"], "pacing_kept": {"reason": "agent kept it"}})  # fmt: skip
+    # the operator's gate doesn't re-check pacing, even with the keep reason gone again
+    store.update_asset(a["id"], meta={"pacing": {"held": ["58.0s with no visible change"]}})
+    assert store.review(a["id"], "approve", "fine by me")["status"] == "approved"
+
+
+def test_a_clip_with_no_pacing_record_is_not_held():
+    c = store.create_campaign("Launch")
+    p = paths.campaign_dir(c["id"], "Launch") / "ok.mp4"
+    p.write_bytes(b"x")
+    a = store.add_asset(c["id"], "clip", "ok", path=str(p), status="rendered")
+    assert store.update_asset(a["id"], status="ready_for_review")["status"] == "ready_for_review"
+
+
+# ── the real thing ───────────────────────────────────────────────────────────
+@pytest.mark.integration
+@pytest.mark.skipif(not have_ffmpeg(), reason="ffmpeg/ffprobe not installed")
+def test_real_static_clip_is_measured_held_and_its_final_hold_left_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(deps, "ffmpeg", lambda: shutil.which("ffmpeg"))
+    monkeypatch.setattr(deps, "ffprobe", lambda: shutil.which("ffprobe"))
+    clip = tmp_path / "static.mp4"
+    # 1 s of a moving box, then 14 s of nothing.
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x180:r=30:d=15", "-vf",
+         "drawbox=x='mod(t*300,280)':y=60:w=40:h=40:color=white:t=fill:enable='lt(t,1)'",
+         "-pix_fmt", "yuv420p", "-c:v", "libx264", str(clip)],
+        check=True,
+    )  # fmt: skip
+    asset = {"path": str(clip), "duration_s": 15.0, "kind": "clip", "meta": {}}
+    report = pacing.measure_asset(asset)
+    assert any("with no visible change" in h for h in report["held"]), report["held"]
+    assert report["windows"]["weakest"]["moving"] == 0.0 and report["windows"]["strongest"]["moving"] > 0
+    # The same file with its last 12 s declared a deliberate final hold: nothing left to hold.
+    kept = pacing.measure_asset({**asset, "meta": {"spec": {"hold": 12}}})
+    assert not any("with no visible change" in h for h in kept["held"]), kept["held"]

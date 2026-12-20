@@ -622,7 +622,7 @@ def update_asset(asset_id: int, *, allow_failed_take: bool = False, **fields: An
             changes["superseded_by"] = "[]"  # brought back into play
         merged = {**row, **changes}
         if changes.get("status") == "ready_for_review":
-            problems = review_gate(merged)
+            problems = review_gate(merged) + pacing_hold(merged)
             if failed_take(merged) and not allow_failed_take:
                 problems.append(
                     f"it is a FAILED take ({row.get('notes') or 'failed mid-shoot'}) — the footage stops at "
@@ -891,6 +891,24 @@ def set_meta_paths(asset_id: int, *, path: str | None = None, meta: dict[str, An
         return
     with _write() as conn:
         conn.execute(f"UPDATE assets SET {', '.join(sets)} WHERE id = ?", (*args, int(asset_id)))
+
+
+def pacing_hold(asset: dict[str, Any]) -> list[str]:
+    """Why pacing holds an asset back from the AGENT's ready_for_review ([] = it doesn't). Only the
+    agent's move is held: the operator's approve/reject and collection copies don't check it (#67)."""
+    meta = asset.get("meta") or {}
+    if isinstance(meta, str):
+        try:
+            meta = json.loads(meta or "{}")
+        except ValueError:
+            meta = {}
+    held = (meta.get("pacing") or {}).get("held") or []
+    if not held or (meta.get("pacing_kept") or {}).get("reason"):
+        return []
+    return [
+        "pacing HELD it — " + "; ".join(held) + ". Fix the cut (campaign_render again), or keep it on "
+        "purpose with keep_pacing='<why it's right as it is>'"
+    ]
 
 
 def review_gate(asset: dict[str, Any]) -> list[str]:

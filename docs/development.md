@@ -41,7 +41,8 @@ playwright. CI runs both: the unit job, and an integration job that installs Chr
 | `view.py` | The gallery page (one HTML string) |
 | `store.py` | SQLite: campaigns, lanes, assets, milestones, decisions, shot scripts |
 | `master.py` | Rec.709 conversion + tags for every encode, and the master check on finished mp4s (ported from Cinetic, MIT) |
-| `pacing.py` | `campaign_pacing`: frame-difference and caption checks against the craft defaults |
+| `pacing.py` | `campaign_pacing`: frame-difference and caption checks against the craft defaults, channel budgets, the holds that keep a clip out of review, weakest/strongest windows, the words-only script |
+| `score.py` | `campaign_score`: the bundled catalog (`audio/catalog.json`, see `audio/NOTICE.md`), the licensed bed library, the two-pass loudness-normalised mux |
 | `paths.py` | The data dir and media root |
 | `shotscript.py` | Shot-script parsing and validation |
 | `shoot.py` | A validated script → a recorded take, via the worker |

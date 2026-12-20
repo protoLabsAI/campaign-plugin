@@ -8,7 +8,7 @@ description: >-
   theme colour per beat, tagline cadence, the end card, and vertical/square cuts with focus.
   Triggers: "make a montage", "launch video", "sizzle reel", "cut these clips together",
   "a reel of the app", "trailer", "vertical cut for shorts/reels".
-tools: [campaign_montage, campaign_storyboard, campaign_view, campaign_assets, campaign_shoot, campaign_render, campaign_card, campaign_asset_update, campaign_limits, campaign_get]
+tools: [campaign_montage, campaign_storyboard, campaign_score, campaign_view, campaign_assets, campaign_shoot, campaign_render, campaign_card, campaign_asset_update, campaign_limits, campaign_get]
 ---
 
 For pacing, hooks and short bookends on any feed clip, read `viral-clip-craft`. `output.bookends: short` drops the intro and ends on a 2 s CTA.
@@ -103,6 +103,9 @@ recording — the montage only trims the ends, sets one speed, and joins beats w
    unknown keys, missing, rejected or superseded clips (the error names the replacement — swap
    it in), and a cut that breaks the limit's length; clips not
    approved yet are allowed but the montage is marked **DRAFT INPUTS** — get them approved.
+   Add `channel` (`launch` by default, 20–45 s; `walkthrough` for a long tour) so pacing holds it
+   to the right length, and `audio: {bed: <library id>}` for a licensed music bed — cut the beats
+   to the bed's phrases, not the other way round (the `viral-clip-craft` skill, "Score it").
 4. `campaign_view(asset_id=<montage>, frames=12)` and `around=<each transition time>` from the
    cut sheet. Then the asset-review self-check and `ready_for_review`.
 

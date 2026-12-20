@@ -641,3 +641,26 @@ def test_run_worker_names_a_corrupt_or_partial_report(monkeypatch, report):
     monkeypatch.setattr(interpreter, "run_python", fake_run)
     with pytest.raises(shoot.WorkerError, match="corrupt or partial report|isn't a JSON object"):
         shoot.run_worker({"v": 1, "kind": "probe", "fence": shoot.fence()}, 5)
+
+
+def test_concurrent_saves_of_one_job_never_leave_broken_json(tmp_path):
+    import threading
+
+    job = {"id": "vid-0123456789ab", "status": "rendering", "log": ["x" * 2000] * 50}
+    errors = []
+
+    def writer():
+        try:
+            for _ in range(30):
+                produce.save(dict(job))
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=writer) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    assert produce.load("vid-0123456789ab")["status"] == "rendering"
+    assert not list(produce._jobs_dir().glob("*.tmp")), "no temp file left behind"

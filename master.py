@@ -69,7 +69,8 @@ def _default_runner(cmd: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S)
 
 
-def _rate(value: Any) -> float:
+def frame_rate(value: Any) -> float:
+    """ffprobe's ``"num/den"`` → frames a second; anything unreadable → 0.0."""
     try:
         num, _, den = str(value).partition("/")
         return float(num) / float(den or 1) if float(den or 1) else 0.0
@@ -156,7 +157,7 @@ def check(path: str | Path, runner: Runner | None = None) -> dict[str, Any]:
         return {"measured": False, "reason": f"ffprobe found no media streams in {p.name}"}
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
-    fps = _rate((video or {}).get("avg_frame_rate")) or _rate((video or {}).get("r_frame_rate"))
+    fps = frame_rate((video or {}).get("avg_frame_rate")) or frame_rate((video or {}).get("r_frame_rate"))
     offset = 0.0
     if video and audio:
         offset = float(audio.get("start_time") or 0) - float(video.get("start_time") or 0)

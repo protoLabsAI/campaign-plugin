@@ -99,7 +99,7 @@ class RenderError(RuntimeError):
 
 OUTPUT_KEYS = (
     "name", "format", "title", "start", "end", "speed", "continuous", "crop", "width", "fps", "crf",
-    "limit", "max_bytes", "at", "bookends", "captions", "zooms", "hold",
+    "limit", "max_bytes", "at", "bookends", "captions", "zooms", "hold", "channel", "audio",
 )  # fmt: skip
 SPEED_KEYS = ("from", "to", "factor", "ease")
 ZOOM_KEYS = ("start", "end", "x", "y", "factor", "ease")
@@ -214,9 +214,7 @@ def probe(path: str | Path, runner: Runner | None = None) -> dict[str, Any]:
 
 def _rate(value: Any) -> float:
     """``"60/1"`` → 60.0; anything unreadable → 0.0."""
-    from . import master
-
-    return round(master._rate(value), 3)
+    return round(master.frame_rate(value), 3)
 
 
 def default_fps(source: dict[str, Any], *, capped: bool = False) -> int:
@@ -521,6 +519,22 @@ def normalize_output(spec: dict[str, Any], marks: dict[str, float], duration: fl
     warnings += zoom_warnings
     if caps and fmt == "poster":
         raise RenderError(f"output {name}: captions are timed — they burn into an mp4 or a gif, not a poster")
+    channel = str(spec.get("channel") or "")
+    if channel:
+        from . import pacing
+
+        if channel not in pacing.CHANNELS:
+            raise RenderError(f"output {name}: channel must be one of {', '.join(pacing.CHANNELS)}, got {channel!r}")
+    audio = None
+    if spec.get("audio") not in (None, "", False):
+        from . import score
+
+        if fmt != "mp4":
+            raise RenderError(f"output {name}: audio goes under an mp4, not a {fmt}")
+        try:
+            audio = score.normalize(spec.get("audio"), f"output {name}: audio")
+        except score.ScoreError as e:
+            raise RenderError(str(e)) from None
     limit_id = str(spec.get("limit") or "")
     if limit_id:
         row = limits.get(limit_id)
@@ -529,6 +543,14 @@ def normalize_output(spec: dict[str, Any], marks: dict[str, float], duration: fl
         if row.get("max_bytes"):
             limit_bytes = int(row["max_bytes"])
             max_bytes = min(int(max_bytes), limit_bytes) if max_bytes else limit_bytes
+    if audio and max_bytes:
+        from . import score
+
+        # The bed's AAC track is added after the picture is encoded: leave room for it under the cap.
+        span = ((end if end is not None else duration) or 0.0) - start + _normalize_hold(spec.get("hold"), fmt, name)
+        room = score.reserve_bytes(span)
+        max_bytes = max(1_000, int(max_bytes) - room)
+        limit_bytes = max(1_000, int(limit_bytes) - room) if limit_bytes else limit_bytes
     return {
         "name": name,
         "format": fmt,
@@ -548,6 +570,9 @@ def normalize_output(spec: dict[str, Any], marks: dict[str, float], duration: fl
         "limit": limit_id,
         "at": resolve_time(spec.get("at"), marks, f"{name}.at"),
         "title": str(spec.get("title") or ""),
+        "channel": channel,
+        # {bed, gain_db, fade_in_ms, fade_out_ms, start_s} — laid under the final file (score.py)
+        "audio": audio,
         # protoLabs bookends v1 around a FULL clip (mp4): brand (the default) | none. A GIF or a
         # poster never gets them (loops and stills).
         "bookends": _bookends(spec.get("bookends"), fmt, name),

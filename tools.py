@@ -20,6 +20,7 @@ from langchain_core.tools import tool
 
 from . import cards, deps, limits, look, montage, pacing, paths, produce, render, sandbox, shoot, shotscript, store
 from . import master as mastering
+from . import score as scoremod
 from . import intro as intromod
 from . import captions as captionsmod
 from . import outro as outromod
@@ -624,6 +625,7 @@ def build_tools(registry):
         notes: str | None = None,
         superseded_by: list[int] | None = None,
         allow_failed_take: bool = False,
+        keep_pacing: str = "",
     ) -> str:
         """Move an asset through production or edit it: status planned → scripted → captured →
         rendered → ready_for_review. Mark ready_for_review only after the asset-review skill's
@@ -635,7 +637,8 @@ def build_tools(registry):
         it. Pass superseded_by=[new asset ids] and notes saying why. Allowed from any status
         except approved — an APPROVED asset can only be superseded by the operator. A take kept
         from a FAILED shoot is refused for ready_for_review (render the good part instead)
-        unless allow_failed_take=true says the raw take itself is the deliverable."""
+        unless allow_failed_take=true says the raw take itself is the deliverable. A clip HELD by
+        pacing is refused too, unless keep_pacing='<why it's right as it is>' records the reason."""
         try:
             row = store.get_asset(asset_id)
             if row is None:
@@ -660,6 +663,11 @@ def build_tools(registry):
                 fields["path"] = str(Path(path).expanduser().resolve()) if path else ""
                 if path:
                     fields.update(_file_facts(fields["path"]))
+            if keep_pacing.strip():
+                meta = row.get("meta") or {}
+                fields["meta"] = {**meta, "pacing_kept": {"reason": keep_pacing.strip()[:500], "held": (meta.get("pacing") or {}).get("held") or []}}  # fmt: skip
+                if notes is None and str(row.get("notes") or "").startswith("HELD by pacing"):
+                    fields["notes"] = f"Pacing held it; kept on purpose: {keep_pacing.strip()[:300]}"
             a = store.update_asset(asset_id, allow_failed_take=bool(allow_failed_take), **fields)
         except ValueError as e:
             return f"Not updated — {e}"
@@ -1317,9 +1325,11 @@ def build_tools(registry):
                 lines.append("    " + captionsmod.summary(r["captions"], r.get("caption_engine") or ""))
             lines += [f"    ⚠ VIOLATES: {_clip(v, WARNING_PREVIEW)}" for v in r["violations"]]
             lines += [f"    ⚠ {_clip(w, WARNING_PREVIEW)}" for w in r["warnings"]]
+            if spec["format"] == "mp4" and spec.get("audio"):
+                lines.append("    " + _score_line(a["id"], spec["audio"]))
             if spec["format"] == "mp4":
                 lines.append("    " + _master_line(a["id"]))
-                lines.append("    " + pacing.summary_line(store.get_asset(a["id"]) or a))
+                lines.append("    " + _pacing_line(a["id"]))
         if made and take["status"] in ("planned", "scripted", "captured"):
             store.update_asset(take["id"], status="rendered")
         _emit("render_finished", {"campaign_id": c["id"], "source_asset_id": take["id"], "assets": made})
@@ -1343,10 +1353,12 @@ def build_tools(registry):
     def campaign_pacing(asset_id: int, campaign_id: int = 0) -> str:
         """Measure a clip's pacing from the file itself: time to the first visible action, the longest
         span with no visible change, the change cadence, each caption's reading speed and time on
-        screen, the bookends' share of the runtime and the total length, each with pass or warn. The
-        thresholds are starting defaults, not facts: a warn is something to look at, and a deliberate
-        reading hold is a fine reason to keep one. Follow the viral-clip-craft skill. Run it on every
-        cut before ready_for_review; it doesn't replace watching the clip."""
+        screen, the bookends' share of the runtime and the length against the channel's budget
+        (render/montage `channel`), each with pass or warn; the weakest 2 s stretch beside the
+        strongest; and the captions alone, in order. The thresholds are starting defaults, not facts.
+        Far past them (10 s with nothing changing, a caption up 10 s, twice the channel's length…)
+        the clip is HELD: ready_for_review is refused until it's fixed or kept with keep_pacing.
+        Follow the viral-clip-craft skill. It doesn't replace watching the clip."""
         a = store.get_asset(asset_id)
         if a is None:
             return f"No asset with id {asset_id}."
@@ -1357,7 +1369,104 @@ def build_tools(registry):
             return f"Asset #{asset_id} has no video file to measure."
         if (reason := deps.need_ffmpeg()) is not None:
             return reason
-        return f"Asset #{asset_id} pacing:\n" + pacing.report_text(pacing.measure_asset(a))
+        report = pacing.measure_asset(a)
+        try:
+            store.update_asset(asset_id, meta={**(a.get("meta") or {}), "pacing": pacing.stored(report)})
+        except ValueError:
+            pass
+        return f"Asset #{asset_id} pacing:\n" + pacing.report_text(report)
+
+    @tool
+    def campaign_score(
+        action: str,
+        kind: str = "music",
+        prefer: str = "",
+        match: str = "",
+        avoid: list[str] | None = None,
+        limit: int = 4,
+        campaign_id: int = 0,
+        file: str = "",
+        title: str = "",
+        artist: str = "",
+        license: str = "",  # noqa: A002
+        license_url: str = "",
+        source: str = "",
+        credit: str = "",
+        tags: str = "",
+        terms_checked: str = "",
+    ) -> str:
+        """Music beds for clips (licensed only). action=suggest searches the bundled catalog of
+        CC0 / CC BY / public-domain music (kind=music) and sound effects (kind=fx) offline: prefer
+        = tags that rank higher ("pulse synth bright"), match = words that must all appear, avoid =
+        titles/artists; with campaign_id it skips recordings this campaign already used, so a
+        series doesn't repeat. Each result has its licence, source page, credit and an editing
+        idea. action=add books a recording into the library: file (the audio saved locally — download
+        it from its source page with the browser first) plus title — a catalog title fills in the
+        licence, source and credit; anything else needs license, source and (for CC BY) artist or
+        credit, and a non-open licence needs terms_checked. action=list shows the library (ids to
+        pass as a render's or montage's audio: {bed: id, gain_db, fade_in_ms, fade_out_ms,
+        start_s}). action=credits gives the public credit lines for every bed campaign_id used.
+        The bed is normalised to -14 LUFS (gain_db offsets it) and muxed as AAC 48 kHz stereo."""
+        act = (action or "").strip().lower()
+        try:
+            if act == "suggest":
+                used = {
+                    (x.get("meta") or {}).get("audio", {}).get("source", "")
+                    for x in (store.list_assets(int(campaign_id)) if campaign_id else [])
+                }
+                got, skipped = scoremod.suggest(
+                    kind, prefer, match, avoid or [], used - {""}, max(1, min(int(limit), 10))
+                )
+                if not got:
+                    return "No catalog match — try fewer match words or a different prefer."
+                rows = [
+                    f"- {e['title']} — {e['artist'] or 'various'} · {e['license']} · {e['tags']}\n"
+                    f"  {e['idea']}\n  source: {e['source']}" + (f"\n  credit: {e['credit']}" if e["credit"] else "")
+                    for e in got
+                ]
+                head = "Catalog ideas (recheck each source page's terms before booking):"
+                if skipped:
+                    head += f" {skipped} already used in this campaign skipped."
+                return (
+                    head
+                    + "\n"
+                    + "\n".join(rows)
+                    + (
+                        "\nBook one: download it from its source page, then campaign_score(action='add', "
+                        "title=<title>, file=<local path>). Audition at least two against the same picture."
+                    )
+                )
+            if act == "add":
+                e = scoremod.add(
+                    file=file, title=title, artist=artist, license=license, license_url=license_url,
+                    source=source, credit=credit, tags=tags, terms_checked=terms_checked,
+                )  # fmt: skip
+                return (
+                    f"Booked bed '{e['id']}': {e['title']} ({e['license']}), {e['duration_s']:.1f}s, sha256 "
+                    f"{e['sha256'][:12]}…\nCredit: {e['credit']}\nUse it: audio: {{bed: '{e['id']}'}} on a render "
+                    "output or a montage output."
+                )
+            if act == "list":
+                lib = scoremod.library()
+                if not lib:
+                    return "The library is empty — campaign_score(action='suggest') then action='add'."
+                return "\n".join(
+                    f"- {e['id']}: {e['title']} — {e.get('artist') or '?'} · {e['license']} · {e.get('duration_s', 0):.0f}s"
+                    for e in lib.values()
+                )
+            if act == "credits":
+                if not campaign_id:
+                    return "credits needs campaign_id."
+                used = [
+                    (x.get("meta") or {}).get("audio")
+                    for x in store.list_assets(int(campaign_id))
+                    if (x.get("meta") or {}).get("audio") and x.get("status") != "superseded"
+                ]
+                lines = scoremod.credit_lines(used)
+                return ("Music credits:\n" + "\n".join(f"- {line}" for line in lines)) if lines else "No beds used yet."
+        except (scoremod.ScoreError, ValueError) as e:
+            return f"Not done — {e}"
+        return "action must be suggest, add, list or credits."
 
     # ── cards ────────────────────────────────────────────────────────────────
     @tool
@@ -1569,7 +1678,9 @@ def build_tools(registry):
             "Cut sheet:",
             montage.cut_sheet(r["timeline"], r["expected_duration_s"]),
             "",
+            *([_score_line(a["id"], r["opts"]["audio"])] if r["opts"].get("audio") else []),
             _master_line(a["id"]),
+            _pacing_line(a["id"]),
         ]
         if r["violations"]:
             lines += ["", "⚠ " + "; ".join(r["violations"])]
@@ -1835,6 +1946,7 @@ def build_tools(registry):
         campaign_card,
         campaign_view,
         campaign_pacing,
+        campaign_score,
         campaign_montage,
         campaign_storyboard,
         campaign_produce_video,
@@ -1903,6 +2015,50 @@ def _multimodal_fn():
 
 def _caption_position(c: dict[str, Any]) -> dict[str, str]:
     return {"position": c["position"]} if c.get("position") not in (None, "bottom") else {}
+
+
+def _score_line(asset_id: int, spec: dict[str, Any]) -> str:
+    """Lay a library bed under a rendered mp4 (score.py), store what was used as ``meta.audio``
+    (title, licence, source, credit, SHA-256, measured loudness) and say so. A failure keeps the
+    silent file and says why; it never fails the render."""
+    a = store.get_asset(asset_id) or {}
+    path = a.get("path") or ""
+    try:
+        dur = float(render.probe(path).get("duration_s") or 0)
+        used = scoremod.mix(path, spec, duration=dur)
+    except (scoremod.ScoreError, render.RenderError, OSError) as e:
+        return f"⚠ audio: not laid — {e}; the file is silent"
+    fields: dict[str, Any] = {"meta": {**(a.get("meta") or {}), "audio": used}, **_file_facts(path)}
+    line = scoremod.summary(used) + f" Now {limits.human_bytes(fields.get('size_bytes') or 0)} with the audio."
+    if a.get("limit_id"):
+        over = limits.check(a["limit_id"], size=fields.get("size_bytes") or 0, width=a.get("width"), height=a.get("height"), fmt="mp4")  # fmt: skip
+        if over:
+            line += " ⚠ with the audio it " + "; ".join(over)
+    try:
+        store.update_asset(asset_id, **fields)
+    except ValueError:
+        pass
+    return line
+
+
+def _pacing_line(asset_id: int) -> str:
+    """Measure a rendered clip's pacing (pacing.py), store it as ``meta.pacing`` and, when it's
+    HELD, say so in the asset's notes so the gallery shows why. Returns the reply line; never raises."""
+    a = store.get_asset(asset_id) or {}
+    try:
+        report = pacing.measure_asset(a)
+    except Exception as e:  # noqa: BLE001 — a measurement never fails a render
+        return f"pacing: not measured ({e})"
+    fields: dict[str, Any] = {"meta": {**(a.get("meta") or {}), "pacing": pacing.stored(report)}}
+    if report.get("held"):
+        held = "HELD by pacing: " + "; ".join(report["held"])
+        notes = str(a.get("notes") or "")
+        fields["notes"] = f"{notes} {held}".strip() if notes.startswith(("VIOLATES", "DRAFT")) else held
+    try:
+        store.update_asset(asset_id, **fields)
+    except ValueError:
+        pass
+    return pacing.summary_from(report)
 
 
 def _master_line(asset_id: int) -> str:

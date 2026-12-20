@@ -15,12 +15,17 @@ The operator's review is the last gate, not the first. Hand them only things you
 `campaign_asset_update(id, status="ready_for_review")` refuses a missing file or a broken hard
 limit; everything below is on you.
 
-## Measure the pacing
+## Measure the pacing, read the master line
 
-Run `campaign_pacing(asset_id)` on every cut before you view it: first action, longest quiet span,
-change cadence, each caption's reading speed, bookend share, length. Deal with each warn, or say in
-the ready note why you kept it, such as a held frame while a reply is read. Clean stills don't prove
-a clip is worth watching; see `viral-clip-craft`.
+Every render reply carries a `pacing:` line and a `master` line; `campaign_pacing(asset_id)` gives
+the full report: first action, longest quiet span, change cadence, each caption's reading speed,
+bookend share, length against the channel, the weakest 2 s beside the strongest, and the captions
+alone in order. Deal with each warn, or say in the ready note why you kept it, such as a held frame
+while a reply is read. A clip HELD by pacing is refused for review until it's fixed or kept with
+`keep_pacing='<why>'`. A `⚠ master:` line (not Rec.709, an irregular frame cadence, audio out of
+sync) means re-render, not ship. With a bed, check the `audio:` line: about -14 LUFS, under -1
+dBTP, the licence and credit named. Clean stills don't prove a clip is worth watching; see
+`viral-clip-craft`.
 
 ## Look first — with `campaign_view`, never from the path
 
@@ -100,6 +105,15 @@ the operator to look in the gallery.
    the render.
 10. **Matches the spec and the plan's do-not list.** One idea, the lane's pitch, nothing the
    do-not list rules out (fabricated numbers, real user data).
+11. **Deserves to ship.** The questions from Cinetic Studio's review table, answered honestly:
+   - *First impression*: could the opening sell any other app? Start on a promise only this
+     product makes.
+   - *Silent story*: muted, does the viewer remember the product's purpose, or only the demo data?
+   - *Small change*: does the viewer see what the action changed, or only that something happened?
+   - *Pace*: does every part finish before the next starts? Start the next action under the read.
+   - *Sound*: does the bed stay at one intensity the whole way? Pick one with a rest and a real ending.
+   - *Finish*: a clean, still last second, the sound decaying, nothing drifting in.
+   A "no" is a fix before ready, or a sentence in the ready note.
 
 Then mark it ready, and say in one line what the operator is approving, where it ships, and
 which images you viewed (still ids, frames, cuts).

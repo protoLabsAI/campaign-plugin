@@ -137,6 +137,10 @@ OUTPUT_DEFAULTS: dict[str, Any] = {
     # brand has bookends; false for README loop tiles / GIF-style loops; true = required;
     # short = no intro, a 300 ms fade to the brand CTA card held 2 s (social cuts).
     "bookends": "auto",
+    # the length budget campaign_pacing holds it to (pacing.CHANNELS); a montage is a launch cut
+    "channel": "launch",
+    # a music bed laid under the finished mp4: a library id or {bed, gain_db, fade_in_ms, …} (score.py)
+    "audio": None,
 }
 CARD_ENGINES = ("auto", "html", "ffmpeg")
 LABEL_ENGINES = ("auto", "drawtext", "html", "none")
@@ -288,6 +292,16 @@ def normalize_output(output: Any) -> dict[str, Any]:
     else:
         problems.append(f"output.preset must be one of {', '.join(PRESETS)} (or give size: WxH), got {o['preset']!r}")
         w, h = PRESETS["landscape"]
+    from . import pacing, score
+
+    audio = None
+    if o.get("audio") not in (None, "", False):
+        try:
+            audio = score.normalize(o["audio"], "output.audio")
+        except score.ScoreError as e:
+            problems.append(str(e))
+    if str(o.get("channel") or "") not in pacing.CHANNELS:
+        problems.append(f"output.channel must be one of {', '.join(pacing.CHANNELS)}, got {o.get('channel')!r}")
     fit = str(o["fit"] or "").lower()
     if fit not in FITS:
         problems.append(f"output.fit must be one of {', '.join(FITS)}, got {o['fit']!r}")
@@ -301,6 +315,8 @@ def normalize_output(output: Any) -> dict[str, Any]:
     tr_raw: dict[str, Any] = {"style": o["transition"]}
     if str(o["transition"]).strip().lower() not in SIGNATURES:
         tr_raw["duration"] = o["transition_duration"]
+    elif _num(o["transition_duration"], "output.transition_duration", problems, *TRANSITION_S) is None:
+        o["transition_duration"] = OUTPUT_DEFAULTS["transition_duration"]  # named above; keep float() below safe
     default_tr = _transition(tr_raw, "output.transition", problems) or {"style": "edge_sweep"}
     if not isinstance(o.get("reduced_motion"), bool):
         problems.append("output.reduced_motion must be true or false")
@@ -361,6 +377,7 @@ def normalize_output(output: Any) -> dict[str, Any]:
         "card_engine": str(o["card_engine"]).lower(),
         "label_engine": str(o["label_engine"]).lower(),
         "bookends": bookends,
+        "audio": audio,
     }
 
 
