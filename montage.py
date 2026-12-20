@@ -315,8 +315,9 @@ def normalize_output(output: Any) -> dict[str, Any]:
     tr_raw: dict[str, Any] = {"style": o["transition"]}
     if str(o["transition"]).strip().lower() not in SIGNATURES:
         tr_raw["duration"] = o["transition_duration"]
-    elif _num(o["transition_duration"], "output.transition_duration", problems, *TRANSITION_S) is None:
-        o["transition_duration"] = OUTPUT_DEFAULTS["transition_duration"]  # named above; keep float() below safe
+    elif _num(o["transition_duration"], "output.transition_duration", problems) is None:
+        # Not a number at all (it's unused under a fixed signature, so a range isn't checked here).
+        o["transition_duration"] = OUTPUT_DEFAULTS["transition_duration"]
     default_tr = _transition(tr_raw, "output.transition", problems) or {"style": "edge_sweep"}
     if not isinstance(o.get("reduced_motion"), bool):
         problems.append("output.reduced_motion must be true or false")

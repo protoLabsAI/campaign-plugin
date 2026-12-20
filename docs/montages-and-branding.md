@@ -106,7 +106,7 @@ A deliberate final `hold` is left out of the quiet-span and window measurements.
 | `readme_hero` | 8–20 s | 40 s |
 | `x` | 15–45 s | 90 s |
 | `linkedin`, `shorts` | 15–60 s | 120 s |
-| `launch` (a montage's default) | 20–45 s | 90 s |
+| `launch` (a montage's default) | 20–60 s | 120 s |
 | `walkthrough` | 30–180 s | 360 s |
 
 **Held from review.** Far past the defaults a clip is HELD: more than 10 s with nothing visibly

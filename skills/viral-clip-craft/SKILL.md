@@ -59,7 +59,7 @@ retention curves of your own posts overrule them.
 - **Action within 3 s, no logo first.** Viewers decide early. `bookends: short` removes the intro.
 - **Length: name the channel.** `channel` on the render (or montage) output sets the budget pacing
   holds it to: `teaser` 15–30 s (the default), `readme_hero` 8–20, `x` 15–45, `linkedin` and
-  `shorts` 15–60, `launch` 20–45 (a montage's default), `walkthrough` 30–180. Sources conflict,
+  `shorts` 15–60, `launch` 20–60 (a montage's default), `walkthrough` 30–180. Sources conflict,
   and a short clip still loses people: Wistia reports viewers of under-a-minute videos watch
   about half. Earn the running time; don't stretch one demonstration.
 - **Bookends: `short`** for social (a 300 ms fade to the CTA held 2 s). The default brand bookends

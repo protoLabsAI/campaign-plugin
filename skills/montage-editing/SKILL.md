@@ -103,7 +103,7 @@ recording — the montage only trims the ends, sets one speed, and joins beats w
    unknown keys, missing, rejected or superseded clips (the error names the replacement — swap
    it in), and a cut that breaks the limit's length; clips not
    approved yet are allowed but the montage is marked **DRAFT INPUTS** — get them approved.
-   Add `channel` (`launch` by default, 20–45 s; `walkthrough` for a long tour) so pacing holds it
+   Add `channel` (`launch` by default, 20–60 s; `walkthrough` for a long tour) so pacing holds it
    to the right length, and `audio: {bed: <library id>}` for a licensed music bed — cut the beats
    to the bed's phrases, not the other way round (the `viral-clip-craft` skill, "Score it").
 4. `campaign_view(asset_id=<montage>, frames=12)` and `around=<each transition time>` from the

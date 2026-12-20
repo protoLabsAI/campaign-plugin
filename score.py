@@ -27,6 +27,7 @@ import json
 import re
 import shutil
 import subprocess
+import uuid
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
@@ -182,7 +183,7 @@ def library() -> dict[str, dict[str, Any]]:
 
 def _save(tracks: dict[str, dict[str, Any]]) -> None:
     p = _library_path()
-    tmp = p.with_suffix(".tmp")
+    tmp = p.with_name(f".{p.stem}.{uuid.uuid4().hex}.tmp")  # one per writer
     tmp.write_text(json.dumps({"schema": 1, "tracks": tracks}, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(p)
 

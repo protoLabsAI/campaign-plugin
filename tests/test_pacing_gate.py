@@ -228,3 +228,18 @@ def test_real_replacing_the_file_re_measures_instead_of_keeping_the_old_hold(too
     # …and the old render's file facts were retired, not used to measure the new file.
     assert "unbookended" not in row["meta"] and "caption_timing" not in row["meta"]
     assert row["meta"]["replaced"]["unbookended"] == str(old_master) and "hold" not in row["meta"]["spec"]
+
+
+def test_the_held_line_keeps_other_notes():
+    from campaign import tools as toolsmod
+
+    assert (
+        toolsmod._with_held("retake of #12, operator asked for it", ["x"])
+        == "HELD by pacing: x\nretake of #12, operator asked for it"
+    )
+    assert toolsmod._with_held("VIOLATES: too big", ["x"]) == "VIOLATES: too big\nHELD by pacing: x"
+    assert toolsmod._with_held("HELD by pacing: old\nretake of #12", []) == "retake of #12"
+    assert (
+        toolsmod._with_held("VIOLATES: too big\nHELD by pacing: old", ["new"])
+        == "VIOLATES: too big\nHELD by pacing: new"
+    )

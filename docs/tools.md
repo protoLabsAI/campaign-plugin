@@ -104,7 +104,7 @@ is the `producer_model` setting (blank = the host's aux-model routing). Its allo
 - this plugin's production tools only: `campaign_get`, `campaign_assets`,
   `campaign_asset`, `campaign_asset_update`, `campaign_status`, `campaign_limits`, `campaign_setup`,
   `campaign_script_save`, `campaign_script_get`, `campaign_shoot`, `campaign_sandbox_reset`, `campaign_render`,
-  `campaign_card`, `campaign_view`, `campaign_pacing`, `campaign_montage`, `campaign_storyboard`, `campaign_asset_add`. Not the plan
+  `campaign_card`, `campaign_view`, `campaign_pacing`, `campaign_score`, `campaign_montage`, `campaign_storyboard`, `campaign_asset_add`. Not the plan
   editors, collections, the archive, retention or `campaign_produce_video`.
 - core `agent_browser`'s `browser_open`, `browser_snapshot`, `browser_screenshot`,
   `browser_get_text`, to explore a target before scripting it;

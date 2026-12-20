@@ -671,12 +671,14 @@ def build_tools(registry):
                     fields["meta"], new_notes = _replacement_meta(row, fields)
                     if notes is None:
                         fields["notes"] = new_notes
-                    row = {**row, "meta": fields["meta"], "notes": fields.get("notes", row.get("notes"))}
+                    row = {**row, "meta": fields["meta"], "notes": fields["notes"] if fields.get("notes") is not None else row.get("notes")}  # fmt: skip
             if keep_pacing.strip():
                 meta = fields.get("meta") or row.get("meta") or {}
                 fields["meta"] = {**meta, "pacing_kept": {"reason": keep_pacing.strip()[:500], "held": (meta.get("pacing") or {}).get("held") or []}}  # fmt: skip
-                if notes is None and str(row.get("notes") or "").startswith("HELD by pacing"):
-                    fields["notes"] = f"Pacing held it; kept on purpose: {keep_pacing.strip()[:300]}"
+                cur = str(fields["notes"] if fields.get("notes") is not None else row.get("notes") or "")
+                if notes is None and _HELD_NOTE.search(cur):
+                    kept = f"Pacing held it; kept on purpose: {keep_pacing.strip()[:300]}"
+                    fields["notes"] = _HELD_NOTE.sub(kept + "\n", cur, count=1).strip()
             a = store.update_asset(asset_id, allow_failed_take=bool(allow_failed_take), **fields)
         except ValueError as e:
             return f"Not updated — {e}"
@@ -2045,7 +2047,19 @@ def _score_line(asset_id: int, spec: dict[str, Any]) -> str:
     return line
 
 
-_HELD_NOTE = re.compile(r"\s*HELD by pacing: .*$", re.S)
+_HELD_NOTE = re.compile(r"^HELD by pacing: [^\n]*\n?", re.M)
+
+
+def _with_held(notes: str, held: list[str]) -> str:
+    """The notes with a "HELD by pacing" line for ``held`` (or without one when it's empty). The
+    line goes first so the gallery flags it, or after a VIOLATES/DRAFT lead; other notes stay."""
+    rest = _HELD_NOTE.sub("", notes or "").strip()
+    if not held:
+        return rest
+    line = "HELD by pacing: " + "; ".join(held)
+    if rest.startswith(("VIOLATES", "DRAFT")):
+        return f"{rest}\n{line}"
+    return f"{line}\n{rest}".strip()
 
 
 def _store_pacing(asset_id: int) -> dict[str, Any]:
@@ -2054,10 +2068,7 @@ def _store_pacing(asset_id: int) -> dict[str, Any]:
     an old "HELD by pacing" note. Raises whatever the measurement raises."""
     a = store.get_asset(asset_id) or {}
     report = pacing.measure_asset(a)
-    notes = _HELD_NOTE.sub("", str(a.get("notes") or ""))
-    if report.get("held"):
-        held = "HELD by pacing: " + "; ".join(report["held"])
-        notes = f"{notes} {held}".strip() if notes.startswith(("VIOLATES", "DRAFT")) else held
+    notes = _with_held(str(a.get("notes") or ""), report.get("held") or [])
     fields: dict[str, Any] = {"meta": {**(a.get("meta") or {}), "pacing": pacing.stored(report)}}
     if notes != str(a.get("notes") or ""):
         fields["notes"] = notes
@@ -2086,7 +2097,7 @@ def _replacement_meta(row: dict[str, Any], fields: dict[str, Any]) -> tuple[dict
     # The render spec's final hold described the old cut too.
     if isinstance(meta.get("spec"), dict) and "hold" in meta["spec"]:
         meta["spec"] = {k: v for k, v in meta["spec"].items() if k != "hold"}
-    notes = _HELD_NOTE.sub("", str(row.get("notes") or ""))
+    notes = _with_held(str(row.get("notes") or ""), [])
     new_path = fields.get("path") or ""
     if new_path.endswith(".mp4") and deps.ffmpeg():
         try:
@@ -2095,9 +2106,7 @@ def _replacement_meta(row: dict[str, Any], fields: dict[str, Any]) -> tuple[dict
             report = None
         if report is not None:
             meta["pacing"] = pacing.stored(report)
-            if report.get("held"):
-                held = "HELD by pacing: " + "; ".join(report["held"])
-                notes = f"{notes} {held}".strip() if notes.startswith(("VIOLATES", "DRAFT")) else held
+            notes = _with_held(notes, report.get("held") or [])
     return meta, notes
 
 

@@ -38,7 +38,7 @@ CHANNELS: dict[str, tuple[float, float]] = {
     "x": (15.0, 45.0),
     "linkedin": (15.0, 60.0),
     "shorts": (15.0, 60.0),
-    "launch": (20.0, 45.0),
+    "launch": (20.0, 60.0),  # the montage-editing skill's 6-9 beats in 45-60 s fit
     "walkthrough": (30.0, 180.0),
 }
 DEFAULT_CHANNEL = "teaser"
@@ -123,7 +123,9 @@ def windows(samples: list[tuple[float, float]], end: float, window_s: float = WI
 
 
 def _run(cmd: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=render.FFMPEG_TIMEOUT_S)
+    return subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=render.FFMPEG_TIMEOUT_S
+    )
 
 
 def events(changed: list[float]) -> list[float]:

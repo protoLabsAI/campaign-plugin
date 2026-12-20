@@ -712,3 +712,7 @@ def test_a_non_numeric_transition_duration_is_named_even_under_the_signature_def
     with pytest.raises(montage.MontageError) as e:
         montage.normalize_output({"transition_duration": "fast"})
     assert any("output.transition_duration must be a number" in p for p in e.value.problems)
+
+
+def test_an_unused_numeric_transition_duration_is_still_accepted_under_the_signature_default():
+    assert montage.normalize_output({"transition_duration": 3})["transition_duration"] == 3.0
