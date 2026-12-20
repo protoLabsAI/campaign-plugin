@@ -944,7 +944,10 @@ def resolve_transition(tr: dict[str, Any], opts: dict[str, Any], accent: str) ->
         tr["frames"] = trmod.frames(tr["style"], opts["fps"])
         tr["color"] = accent
     elif "duration" not in tr and tr["style"] != trmod.EASE_FADE:
-        tr["duration"] = opts.get("transition_duration", 0.45)
+        # The output's fallback is range-checked only when it's the default transition's own
+        # duration, so clamp it here, where a clip's non-signature transition uses it.
+        lo, hi = TRANSITION_S
+        tr["duration"] = min(max(float(opts.get("transition_duration", 0.45)), lo), hi)
     if tr["style"] == "cut":
         tr["duration"] = 0.0
     return tr

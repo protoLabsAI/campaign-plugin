@@ -42,7 +42,8 @@
 - **Fixes from #75's review.** A produced video's job file is saved through a temp file of its
   own, so the worker thread and a reusing request can't interleave or truncate it; a non-numeric
   montage `transition_duration` is named as a problem instead of raising under the default
-  signature transition; the `master` gate is listed in the self-review gates doc.
+  signature transition, and an out-of-range one is clamped where a clip's transition falls back
+  to it; the `master` gate is listed in the self-review gates doc.
 
 ## 0.10.0
 

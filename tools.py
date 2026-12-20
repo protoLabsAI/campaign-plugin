@@ -678,7 +678,8 @@ def build_tools(registry):
                 cur = str(fields["notes"] if fields.get("notes") is not None else row.get("notes") or "")
                 if notes is None and _HELD_NOTE.search(cur):
                     kept = f"Pacing held it; kept on purpose: {keep_pacing.strip()[:300]}"
-                    fields["notes"] = _HELD_NOTE.sub(kept + "\n", cur, count=1).strip()
+                    # a function, not a template: the reason is free text (backslashes and all)
+                    fields["notes"] = _HELD_NOTE.sub(lambda _m: kept + "\n", cur, count=1).strip()
             a = store.update_asset(asset_id, allow_failed_take=bool(allow_failed_take), **fields)
         except ValueError as e:
             return f"Not updated — {e}"
@@ -2068,7 +2069,10 @@ def _store_pacing(asset_id: int) -> dict[str, Any]:
     an old "HELD by pacing" note. Raises whatever the measurement raises."""
     a = store.get_asset(asset_id) or {}
     report = pacing.measure_asset(a)
-    notes = _with_held(str(a.get("notes") or ""), report.get("held") or [])
+    # A clip kept on purpose (meta.pacing_kept, cleared when its file changes) keeps its "kept" note
+    # instead of being flagged as held again on a re-measure.
+    kept = bool(((a.get("meta") or {}).get("pacing_kept") or {}).get("reason"))
+    notes = _with_held(str(a.get("notes") or ""), [] if kept else report.get("held") or [])
     fields: dict[str, Any] = {"meta": {**(a.get("meta") or {}), "pacing": pacing.stored(report)}}
     if notes != str(a.get("notes") or ""):
         fields["notes"] = notes

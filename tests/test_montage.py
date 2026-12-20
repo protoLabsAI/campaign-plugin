@@ -716,3 +716,9 @@ def test_a_non_numeric_transition_duration_is_named_even_under_the_signature_def
 
 def test_an_unused_numeric_transition_duration_is_still_accepted_under_the_signature_default():
     assert montage.normalize_output({"transition_duration": 3})["transition_duration"] == 3.0
+
+
+def test_a_clip_transition_falling_back_to_an_out_of_range_duration_is_clamped():
+    opts = montage.normalize_output({"transition_duration": 9})
+    tr = montage.resolve_transition({"style": "fade"}, opts, "#7c5cff")
+    assert tr["duration"] == montage.TRANSITION_S[1]

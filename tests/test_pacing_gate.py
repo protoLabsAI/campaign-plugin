@@ -243,3 +243,28 @@ def test_the_held_line_keeps_other_notes():
         toolsmod._with_held("VIOLATES: too big\nHELD by pacing: old", ["new"])
         == "VIOLATES: too big\nHELD by pacing: new"
     )
+
+
+def test_a_keep_reason_with_backslashes_is_stored_verbatim(tools):
+    a = _held_clip()
+    why = r"reply reads C:\\Users\\demo\\notes.txt in full; \\d is literal"
+    out = tools.tool("campaign_asset_update").invoke(
+        {"asset_id": a["id"], "status": "ready_for_review", "keep_pacing": why}
+    )
+    row = store.get_asset(a["id"])
+    assert row["status"] == "ready_for_review", out
+    assert row["meta"]["pacing_kept"]["reason"] == why and why in row["notes"]
+
+
+def test_re_measuring_a_kept_clip_does_not_flag_it_held_again(tools, monkeypatch):
+    from campaign import tools as toolsmod
+
+    a = _held_clip()
+    tools.tool("campaign_asset_update").invoke(
+        {"asset_id": a["id"], "status": "ready_for_review", "keep_pacing": "reading hold"}
+    )
+    held = {"rules": [], "held": ["58.0s with no visible change"], "windows": None, "script": []}
+    monkeypatch.setattr(pacing, "measure_asset", lambda asset: held)
+    toolsmod._store_pacing(a["id"])
+    row = store.get_asset(a["id"])
+    assert "HELD by pacing" not in row["notes"] and row["notes"].startswith("Pacing held it; kept on purpose")
