@@ -26,14 +26,15 @@ plan → shot script → take → render / card / montage → ready_for_review �
 
 - **Plans.** Goal and the math behind it, lanes, a shot list with who records what, a dated schedule, and the decisions only the operator can make.
 - **Same script, same take.** YAML shot scripts drive Playwright out of process, with redaction, marks, stills and 2K device-pixel capture.
-- **Renders that fit.** mp4s, GIFs, posters and branded cards held under each platform's documented size limit, continuous with no jump cuts.
+- **Renders that fit.** mp4s, GIFs, posters and branded cards held under each platform's documented size limit, continuous with no jump cuts, every mp4 a checked Rec.709 master.
+- **Pacing and sound.** Every cut is measured against its channel's length budget and held from review when it drags; a licensed music bed, credited and loudness-normalised, can go under any render or montage.
 - **Launch videos.** Montages with the signature edge sweep and brand bookends, or a finished, self-reviewed video from a one-line request.
 - **A gallery the operator owns.** Approve, reject, supersede; daily retention; approved media backed up to protoContent.
 
 ## Quick start
 
 ```bash
-python -m server plugin install https://github.com/protoLabsAI/campaign-plugin --ref v0.10.0
+python -m server plugin install https://github.com/protoLabsAI/campaign-plugin --ref v0.11.0
 ```
 
 Installing doesn't enable it. Turn it on in **Settings → Plugins → Campaign Studio**, or:
