@@ -24,8 +24,9 @@ campaign_storyboard(campaign_id, sequence, output={...})
 (`auto` · `letterbox` · `crop`), `fps` (30), `background`, `transition` (`edge_sweep`), `reduced_motion` and
 `transition_duration` (0.45 s), `limit` / `max_bytes`, `crf` (16), `poster`, `poster_at`, `gif`,
 `gif_limit`, `gif_width`, `label_font`, `card_engine` (`auto` · `html` · `ffmpeg`),
-`label_engine` (`auto` · `drawtext` · `html` · `none`). Unknown keys anywhere are refused, with
-every problem listed at once.
+`label_engine` (`auto` · `drawtext` · `html` · `none`), `channel` (`launch`; see
+[Pacing gate](#pacing-gate)), `audio` (a music bed; see [Music beds](#music-beds)). Unknown keys
+anywhere are refused, with every problem listed at once.
 
 - **Continuous footage.** A clip item is one unbroken stretch of its take: `in`/`out` trim
   only its ends; `speed` is one factor, 0.25–4×. No ramps, no interior cuts.
@@ -83,6 +84,73 @@ every problem listed at once.
 The montage registers as a `montage` asset (the gallery plays it and filters by it) with
 `meta.sequence`, the cut sheet (`meta.timeline`), the encode attempts and the engines used;
 its poster and GIF are child assets.
+
+## Pacing gate
+
+Every mp4 render and montage is measured on the way out (`pacing.py`) and keeps the report as
+`meta.pacing`; `campaign_pacing(asset_id)` measures again and prints it. The report has:
+
+- **pass / warn rules** against starting defaults: first visible action ≤ 3 s, no stretch over 5 s
+  without a visible change, a change every ≤ 5 s, captions ≤ 20 characters a second, bookends ≤ 15 %
+  of the runtime, and a length inside the clip's **channel** budget;
+- **the weakest 2 s beside the strongest**, by how much of the frame moves (after Cinetic Studio's
+  tempo review): watch the two side by side at full speed and cut where the viewer has already
+  understood the shot;
+- **the script**: the captions alone, in order. Could a viewer explain the product from these words?
+
+A deliberate final `hold` is left out of the quiet-span and window measurements.
+
+| Channel | Budget | Held past |
+|---|---|---|
+| `teaser` (a render's default) | 15–30 s | 60 s |
+| `readme_hero` | 8–20 s | 40 s |
+| `x` | 15–45 s | 90 s |
+| `linkedin`, `shorts` | 15–60 s | 120 s |
+| `launch` (a montage's default) | 20–60 s | 120 s |
+| `walkthrough` | 30–180 s | 360 s |
+
+**Held from review.** Far past the defaults a clip is HELD: more than 10 s with nothing visibly
+changing, a caption up for more than 10 s, nothing changing in the first 6 s (without a brand
+intro), bookends over 40 % of the runtime, or twice the channel's longest. The reply and the
+gallery say why, and `campaign_asset_update(…, status='ready_for_review')` is refused until the
+cut is fixed or kept on purpose with `keep_pacing='<why it's right as it is>'` (stored as
+`meta.pacing_kept`). Attaching a new file (`campaign_asset_update(path=…)`) measures it again and
+drops the old file's keep reason; a measurement that no longer holds the clip clears the note. Only the agent's move is held; the operator's approval in the gallery isn't.
+The budgets and thresholds are vendor-grade guidance and an audit of rejected
+clips, not facts; #74 tracks tuning them on real post performance.
+
+## Music beds
+
+A render or montage output can carry `audio`: a bed from the library laid under the finished mp4.
+
+```python
+campaign_score(action="suggest", prefer="pulse synth bright", campaign_id=3)   # offline catalog
+campaign_score(action="add", title="Origami", file="/path/to/origami.mp3")      # book it
+campaign_render(asset_id, outputs=[{..., "audio": {"bed": "origami", "gain_db": -3}}])
+campaign_score(action="credits", campaign_id=3)                                 # public credits
+```
+
+- **Licensed only.** The library refuses a recording without a licence and a source page. CC BY
+  needs the artist or the exact credit; a licence that isn't CC0, CC BY, public domain or an
+  original recording needs `terms_checked` saying who checked it for this use. NC (non-commercial)
+  and ND (no derivatives) licences count as not open: a launch clip is commercial, and trimming,
+  looping and mixing a track is an edit. A title from the
+  bundled catalog fills in the licence, source and credit itself.
+- **The catalog** (`audio/catalog.json`, from Cinetic Studio, MIT) lists 70 music selections and
+  57 sound-effect sources with licence, source page, credit template, tags and an editing idea.
+  It holds links, not audio: download the file from its source page (the browser), recheck the
+  terms there, then `add` it. `suggest` with `campaign_id` skips recordings the campaign already
+  used, so a series doesn't repeat itself.
+- **The mix.** The bed starts at `start_s` in the recording, loops if it's shorter than the
+  picture, fades in (`fade_in_ms`, 300) and out (`fade_out_ms`, 1500), is loudness-normalised in
+  two passes to −14 LUFS integrated under −1.5 dBTP, offset by `gain_db` (−30..+6), and muxed as
+  AAC 48 kHz stereo without re-encoding the picture. It's laid last, after the bookends.
+- **On the asset.** `meta.audio` records the bed's title, artist, licence, licence link, source,
+  credit, SHA-256 and the measured loudness and true peak of the delivered file; the reply prints
+  the credit. A bed whose file changed since it was booked is refused.
+- **Size.** A render under a byte limit leaves room for the audio track (160 kb/s), bookends
+  included, before its quality ladder runs. A montage doesn't: if the audio pushes it over, the reply says so.
+- Ducking under a voiceover waits for the voiceover (#20).
 
 ## Captions
 

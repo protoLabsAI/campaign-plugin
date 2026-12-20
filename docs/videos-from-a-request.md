@@ -35,6 +35,7 @@ held under `github_attachment_video_free` (10 MB) → **self-review** → **deli
 | `intro` | the intro is ≤ 6 s and crossfades in |
 | `no_blank_frames` | a sample every second of the walkthrough segment: none blank / near-black (luma p95−p5 < 10 on a 64×36 sample — a dark theme with content passes) |
 | `size_budget` | the GitHub variant is within `github_attachment_video_free` |
+| `master` | the review cut is a Rec.709 H.264 master with a constant frame rate (`master.py`; see [Deliverable quality](limits.md#deliverable-quality)); a file ffprobe can't read passes as "not checked" |
 | `review_assets` | a labelled **contact sheet** (intro bumper, card, crossfade, first settled frame, eight walkthrough frames, final caption, outro) and a **100 % crop** of the densest small text are saved |
 
 A failed gate gets **one** automatic retry where it can help — blank frames or a short

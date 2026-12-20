@@ -13,7 +13,7 @@ changing.
 | `campaign_create` / `campaign_update` / `campaign_list` / `campaign_get` | The plan: goal, target metric, launch window, target URL, goal math, sourced assumptions, channel plan, do-not list |
 | `campaign_collect` / `campaign_archive` | Collections: move or copy assets (with their lineage) into another campaign; archive a campaign (hidden by default) or bring it back (see [Collections](media-and-backup.md#collections--keep-the-good-ones-together-start-fresh)) |
 | `campaign_lane` | A lane: name, pitch, audience, hero asset |
-| `campaign_asset_add` / `campaign_asset_update` / `campaign_assets` | The shot list. Status `planned → scripted → captured → rendered → ready_for_review`, or `superseded` (with `superseded_by`) to retire a replaced take; `ready_for_review` is refused if the file is missing or breaks its hard limit; `approved`/`rejected` are refused outright, and so is superseding an approved asset. `campaign_assets` hides superseded takes unless `include_superseded=true`, shows the operator's review note, and previews each asset's notes with `notes=true` |
+| `campaign_asset_add` / `campaign_asset_update` / `campaign_assets` | The shot list. Status `planned → scripted → captured → rendered → ready_for_review`, or `superseded` (with `superseded_by`) to retire a replaced take; `ready_for_review` is refused if the file is missing, breaks its hard limit, or is held by pacing (unless `keep_pacing='<why>'`); `approved`/`rejected` are refused outright, and so is superseding an approved asset. `campaign_assets` hides superseded takes unless `include_superseded=true`, shows the operator's review note, and previews each asset's notes with `notes=true` |
 | `campaign_asset` | One asset in full: its notes and review note (untruncated), the asset it was made from and the ones made from it (in any campaign), its marks, render spec, warnings and other metadata. Asked with the wrong `campaign_id`, it names the campaign that holds the asset |
 | `campaign_milestone` / `campaign_decision` | Dated milestones (owner agent/operator); operator decisions with options + a recommendation |
 | `campaign_status` | Progress + who each open item is waiting on; includes `show_component` payloads |
@@ -24,7 +24,8 @@ changing.
 | `campaign_render` | mp4 / gif / poster outputs via ffmpeg, under a hard limit, with optional timed `captions` (see [campaign_render specs](#campaign_render-specs)). Replies with one line per output (asset id, file under one render dir, size, dims, duration), a captions line and one line per warning; attempts, specs and the captions used stay on the asset |
 | `campaign_card` | Render a branded card template to PNG |
 | `campaign_view` | LOOK at a still/card/poster, or frames of a clip (evenly spaced, `every_s` apart from `start` to `end` — paged 12 per contact sheet, the reply naming the next page's `start` — or either side of a mark/cut), as images the model sees — downscaled JPEGs, ≤ 3 per call; `crop={x,y,width,height}` in source pixels cuts out a region first so it comes back at 100 % (how a 2560- or 3840-wide master's smallest text is checked), contained to the campaign's dir. Needs a core with `graph.sdk.multimodal_tool_result` and a vision model; otherwise it says it couldn't show them |
-| `campaign_pacing` | Measure a clip from its file: first action, longest quiet span, change cadence, caption reading speed, bookend share, length, each pass or warn against starting defaults |
+| `campaign_pacing` | Measure a clip from its file: first action, longest quiet span, change cadence, caption reading speed, bookend share and length against the clip's channel budget, each pass or warn against starting defaults; the weakest 2 s beside the strongest; the captions alone in order. Far past the defaults the clip is **held** from review (see [Pacing gate](montages-and-branding.md#pacing-gate)). Every mp4 render and montage is measured on the way out and keeps the result as `meta.pacing` |
+| `campaign_score` | Music beds, licensed only (see [Music beds](montages-and-branding.md#music-beds)): `suggest` searches the bundled CC0 / CC BY / public-domain catalog offline (skipping what the campaign already used), `add` books a local recording into the library with its licence, source, credit and SHA-256, `list` shows the library, `credits` gives a campaign's credit lines |
 | `campaign_montage` | Cut an ordered `sequence` of clips + cards into one mp4 (see [Montages](montages-and-branding.md#montages)) and register it as a `montage` asset with its poster (+ GIF) |
 | `campaign_storyboard` | The montage's contact sheet — one frame per item, a swatch per transition — returned as an image, plus the cut sheet |
 | `campaign_produce_video` | One shot script → a finished, self-reviewed video as a background job: record (2K device capture) → [brand intro] + walkthrough + [brand outro] → gates → deliver (see [Videos from a request](videos-from-a-request.md)) |
@@ -53,6 +54,8 @@ naming the key, the allowed set and the likely intent (`'ramps' → did you mean
 | `at` | a poster's frame |
 | `bookends` | mp4: `brand` (default) or `none` |
 | `captions` | mp4/gif: timed lower thirds — below |
+| `channel` | the length budget pacing holds it to: `teaser` (default, 15–30 s), `readme_hero`, `x`, `linkedin`, `shorts`, `launch`, `walkthrough` |
+| `audio` | mp4: a music bed from the library — `{bed, gain_db, fade_in_ms, fade_out_ms, start_s}` or just the bed id (see [Music beds](montages-and-branding.md#music-beds)) |
 
 **`captions`** is a list of `{text, start, end}` or `{text, at}`:
 
@@ -101,7 +104,7 @@ is the `producer_model` setting (blank = the host's aux-model routing). Its allo
 - this plugin's production tools only: `campaign_get`, `campaign_assets`,
   `campaign_asset`, `campaign_asset_update`, `campaign_status`, `campaign_limits`, `campaign_setup`,
   `campaign_script_save`, `campaign_script_get`, `campaign_shoot`, `campaign_sandbox_reset`, `campaign_render`,
-  `campaign_card`, `campaign_view`, `campaign_pacing`, `campaign_montage`, `campaign_storyboard`, `campaign_asset_add`. Not the plan
+  `campaign_card`, `campaign_view`, `campaign_pacing`, `campaign_score`, `campaign_montage`, `campaign_storyboard`, `campaign_asset_add`. Not the plan
   editors, collections, the archive, retention or `campaign_produce_video`.
 - core `agent_browser`'s `browser_open`, `browser_snapshot`, `browser_screenshot`,
   `browser_get_text`, to explore a target before scripting it;

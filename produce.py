@@ -37,6 +37,7 @@ import shutil
 import subprocess
 import threading
 import time
+import uuid
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -383,7 +384,9 @@ def load(job_id: str) -> dict[str, Any] | None:
 def save(job: dict[str, Any]) -> dict[str, Any]:
     job["updated"] = _now()
     p = _jobs_dir() / f"{job['id']}.json"
-    tmp = p.with_suffix(".tmp")
+    # One temp file per writer: the worker thread and a reusing start() can save the same job at
+    # once, and a shared ``.tmp`` let one interleave or truncate the other's JSON.
+    tmp = p.with_name(f".{p.stem}.{uuid.uuid4().hex}.tmp")
     tmp.write_text(json.dumps(job, indent=1, default=str))
     tmp.replace(p)
     return job

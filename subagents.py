@@ -36,6 +36,7 @@ PRODUCER_TOOLS = [
     "campaign_card",
     "campaign_view",
     "campaign_pacing",
+    "campaign_score",
     "campaign_montage",
     "campaign_storyboard",
     # core agent_browser plugin — explore the target before scripting it

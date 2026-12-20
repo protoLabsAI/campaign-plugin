@@ -706,3 +706,19 @@ def test_the_review_gate_enforces_a_limits_duration(camp):
         store.update_asset(long["id"], status="ready_for_review")
     ok = store.add_asset(c["id"], "montage", "ok", path=str(f), status="rendered", duration_s=60.0, limit_id="x_video")
     assert store.update_asset(ok["id"], status="ready_for_review")["status"] == "ready_for_review"
+
+
+def test_a_non_numeric_transition_duration_is_named_even_under_the_signature_default():
+    with pytest.raises(montage.MontageError) as e:
+        montage.normalize_output({"transition_duration": "fast"})
+    assert any("output.transition_duration must be a number" in p for p in e.value.problems)
+
+
+def test_an_unused_numeric_transition_duration_is_still_accepted_under_the_signature_default():
+    assert montage.normalize_output({"transition_duration": 3})["transition_duration"] == 3.0
+
+
+def test_a_clip_transition_falling_back_to_an_out_of_range_duration_is_clamped():
+    opts = montage.normalize_output({"transition_duration": 9})
+    tr = montage.resolve_transition({"style": "fade"}, opts, "#7c5cff")
+    assert tr["duration"] == montage.TRANSITION_S[1]

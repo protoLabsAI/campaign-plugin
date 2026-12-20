@@ -238,7 +238,7 @@ PAGE = r"""<!doctype html>
       `${a.take_at ? "rendered " : ""}${esc(relTime(made))}</span>`;
     const dims = a.width ? `${a.width}×${a.height}` : "";
     const dur = a.duration_s ? `${a.duration_s.toFixed(1)}s` : "";
-    const violated = /^(VIOLATES|DRAFT INPUTS)/.test(a.notes || "");
+    const violated = /^(VIOLATES|DRAFT INPUTS|HELD)/.test(a.notes || "");
     el.innerHTML =
       `<div class="prev">${a.has_file ? "loading…" : a.pruned ? "file pruned (retention)" : (a.path ? "file unavailable" : "no file yet")}</div>` +
       `<div class="body">` +

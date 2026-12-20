@@ -14,6 +14,36 @@
 - **60 fps end to end.** A take shot at `fps: 60` renders (and gets its bookends) at 60 fps unless
   the output names an `fps`.
 - **A `crf` above 20 warns** that small text may soften.
+- **Pacing gate (#67).** Every mp4 render and montage is measured on the way out and keeps the
+  report as `meta.pacing`. A clip far past the defaults is HELD: more than 10 s with nothing
+  changing, a caption up more than 10 s, nothing changing in the first 6 s, bookends over 40 % of
+  the runtime, or twice its channel's length. `ready_for_review` is refused until it's fixed or
+  kept with `keep_pacing='<why>'`, and the gallery shows why it was held. Only the agent's move
+  is held: the operator can still approve a clip they were shown.
+- **Length budgets per channel.** `channel` on a render output (`teaser` by default) or montage
+  output (`launch` by default): `readme_hero`, `x`, `linkedin`, `shorts`, `walkthrough` too.
+- **The weakest 2 s beside the strongest, and the script alone.** `campaign_pacing` names the
+  stretch with the least of the frame moving against the one with the most, leaves a deliberate
+  final `hold` out, and lists the captions in order so the words can be read without the picture
+  (after Cinetic Studio's tempo review and script rehearsal).
+- **Music beds (#19).** `audio: {bed, gain_db, fade_in_ms, fade_out_ms, start_s}` on a render or
+  montage output lays a licensed bed under the finished mp4: looped or trimmed to the picture,
+  faded, loudness-normalised in two passes to -14 LUFS under -1.5 dBTP, muxed as AAC 48 kHz stereo
+  without re-encoding the picture. A render under a byte limit leaves room for it. `meta.audio`
+  records the title, licence, source, credit, SHA-256 and the measured loudness.
+- **`campaign_score`.** `suggest` searches a bundled catalog of 70 music selections and 57 sound
+  sources (CC0, CC BY, public domain; from Cinetic Studio, MIT) offline and skips what the
+  campaign already used; `add` books a local recording into the library and refuses one without
+  a licence and a source; `list`; `credits` gives a campaign's credit lines. The producer gets it.
+- **Skills.** `viral-clip-craft` gains three openings, a rhythm per passage, channel budgets, one
+  place to read, a clean ending, "Score it" and the series name-swap; `asset-review` reads the
+  master, pacing and audio lines and asks the "deserves to ship" questions; `montage-editing`
+  names `channel` and `audio`.
+- **Fixes from #75's review.** A produced video's job file is saved through a temp file of its
+  own, so the worker thread and a reusing request can't interleave or truncate it; a non-numeric
+  montage `transition_duration` is named as a problem instead of raising under the default
+  signature transition, and an out-of-range one is clamped where a clip's transition falls back
+  to it; the `master` gate is listed in the self-review gates doc.
 
 ## 0.10.0
 
