@@ -64,7 +64,7 @@ recording — the montage only trims the ends, sets one speed, and joins beats w
   (`cta`). `zoom: true` gives it a slow 4 % push so it doesn't feel frozen.
 - **Transitions**: the signature `edge_sweep` (600 ms, the default) between beats and chapters —
   the intro/outro already sweep into and out of the main clip (and fade briefly around the bumper); `cut`
-  for a deliberate hard beat. (`boot_seam` is gone — Josh: edge sweep only.) Don't give the sweep a
+  for a deliberate hard beat. (`boot_seam` is gone — edge sweep only.) Don't give the sweep a
   `duration` (it's fixed), and don't mix in
   more styles (`colorwipe`, `fade`, xfades) unless the operator asks. For a reduced-motion cut,
   `output: {reduced_motion: true}` (the signatures become in-place hard cuts; timing is unchanged). A transition can't eat a beat — the tool refuses ones longer

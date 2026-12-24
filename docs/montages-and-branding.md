@@ -186,7 +186,7 @@ campaign_render(asset_id=41, outputs=[{
 
 ## protoLabs bookends v1 — the default intro + outro
 
-Every clip Campaign produces is bookended by default, the way Josh approved it (vfr-edge-fade,
+Every clip Campaign produces is bookended by default, the way the maintainer approved it (vfr-edge-fade,
 2026-10-16):
 
 **intro** — the console's real boot-splash bumper → a 300 ms fade (brand easing) → the title card →

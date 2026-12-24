@@ -110,9 +110,9 @@ mode).
 ## Archive to protoContent
 
 Approved media is backed up to [protoContent](https://github.com/protoLabsAI/protoContent)
-(private), the protoLabs marketing hub — opt in with `archive_enabled` and a credential: the
-**protoquinn GitHub App** (`archive_app_id` + `archive_app_private_key`, preferred) or an
-`archive_token`.
+is the protoLabs marketing repo and the default archive. Set `archive_repo` to a repo you can
+write to. Opt in with `archive_enabled` and a credential: a **GitHub App** (`archive_app_id` +
+`archive_app_private_key`, preferred) or an `archive_token`.
 
 * **Files** → GitHub **release assets**, one release per campaign: tag `media/<slug>`, made on
   first use, never marked *latest* (it can't displace a package release; nothing in
@@ -127,8 +127,7 @@ Approved media is backed up to [protoContent](https://github.com/protoLabsAI/pro
   merged (a PR closed unmerged is regenerated in full). The plugin never merges anything:
   **an operator merges the catalog PR after protoContent's review gate** (protoContent's
   ADR 0009: catalog PRs are merged by a human). With app auth the PR is authored by
-  `protoquinn[bot]`, but nothing relies on protoquinn auto-merging it, and in practice it
-  hasn't (protoContent#622). Because a merge can still come at any moment, every catalog PR is
+  the app's bot, and nothing relies on it being merged automatically. Because a merge can still come at any moment, every catalog PR is
   complete the moment it opens: each commit is the *whole* catalog (regenerated from the local DB), one commit per campaign per
   pass, and the PR is opened only after its branch holds that commit. Approvals arriving while
   the PR is open add further whole-catalog commits; if the PR merged while a commit was landing,
@@ -146,10 +145,10 @@ Approved media is backed up to [protoContent](https://github.com/protoLabsAI/pro
 **Credentials — the GitHub App wins when it's configured.** `GET /archive` and
 `campaign_backup` show which one is active (`auth`: `app` / `token` / `none`), never the secret.
 
-* **GitHub App** (preferred) — protoquinn, app id `3282126`, installed org-wide on `protoLabsAI`
-  (installation `121562683`, Contents + Pull requests write). Settings ▸ Campaign Studio ▸ Library:
-  * `archive_app_id` = `3282126` (0 = off).
-  * `archive_app_installation_id` = `121562683` — optional; 0 finds it with
+* **GitHub App** (preferred) — your own app, installed on the archive repo with Contents and
+  Pull requests write. Settings ▸ Campaign Studio ▸ Library:
+  * `archive_app_id` = the app's id (0 = off).
+  * `archive_app_installation_id` = the installation id — optional; 0 finds it with
     `GET /repos/{archive_repo}/installation`.
   * `archive_app_private_key` (secret) — the app's `.pem`. Paste the whole file, `-----BEGIN RSA
     PRIVATE KEY-----` through `-----END RSA PRIVATE KEY-----`, into the field: it's a one-line
@@ -169,14 +168,14 @@ Approved media is backed up to [protoContent](https://github.com/protoLabsAI/pro
 
   Each pass signs a 9-minute RS256 JWT as the app and mints an installation access token
   **scoped to `archive_repo` only** (`repositories: ["protoContent"]`, `contents: write`,
-  `pull_requests: write`) — the org-wide install never reaches another repo through this
+  `pull_requests: write`) — a wider install never reaches another repo through this
   plugin. The token is cached until 5 minutes before it expires and re-minted once on a 401.
-  Commits and the catalog PR are authored by `protoquinn[bot]` (the plugin sets no author).
+  Commits and the catalog PR are authored by the app's bot (the plugin sets no author).
   Needs `PyJWT[crypto]` in the agent's process — protoAgent already ships it (its `mcp`
   dependency requires `pyjwt[crypto]`); it's declared as an optional host dep.
 * **Token** — `archive_token` (a secret in `secrets.yaml`), used only when no app id is set: a
-  **fine-grained personal access token**, resource owner `protoLabsAI`, repository access
-  **only `protoContent`**, with repository permissions **Contents: Read and write** (releases,
+  **fine-grained personal access token**, resource owner the archive repo's owner, repository
+  access **only the archive repo**, with repository permissions **Contents: Read and write** (releases,
   release assets, the catalog branch and commit) and **Pull requests: Read and write** (open the
   catalog PR). *Metadata: Read* is added automatically. Nothing else — no Actions, Workflows,
   Administration or org permissions. (A classic token would need the whole `repo` scope; prefer
@@ -191,7 +190,7 @@ they decide whether, where and as whom your media goes.
 ### Getting an archived asset back
 
 Restoring is a manual download. Nothing writes an archived file back into the agent's
-database or media folders. You need read access to protoContent (it's private) and the
+database or media folders. You need the
 [`gh`](https://cli.github.com) CLI signed in.
 
 1. **Find the entry in the catalog**, `specs/media/catalog/<slug>.json` on protoContent's
