@@ -109,7 +109,7 @@
 
 ## 0.8.0
 
-Less of the campaign tools' output in the agent's context (#48). brandLaunch's night of takes
+Less of the campaign tools' output in the agent's context (#48). One agent's night of takes
 grew one chat thread from 64k to 478k prompt tokens (132.5M in all), partly because of these
 tools' replies and of how the skills told the agent to use them.
 
@@ -233,18 +233,18 @@ tools' replies and of how the skills told the agent to use them.
 
 ## 0.6.0
 
-- **The protoContent archive can act as a GitHub App (protoquinn) instead of a personal token.**
+- **The protoContent archive can act as a GitHub App instead of a personal token.**
   New settings `archive_app_id` (0 = off), `archive_app_installation_id` (0 = discovered from
   `archive_repo`) and `archive_app_private_key_path`, and a new secret `archive_app_private_key`
   (the app's PEM — a one-line paste from Settings is re-wrapped, so dropped newlines don't
   matter). When an app id is set the app wins over `archive_token`. Each pass signs an RS256
   JWT and mints an installation token **scoped to the archive repo only** (Contents + Pull
   requests write), cached until 5 minutes before expiry and re-minted once on a 401. Commits and
-  the catalog PR are authored by `protoquinn[bot]`. The key, JWT and minted token are redacted
+  the catalog PR are authored by the app's bot. The key, JWT and minted token are redacted
   from every error, log line and status. `PyJWT[crypto]` (already shipped by protoAgent via
   `mcp`) is declared as an optional host dep.
 - **`GET /archive` and `campaign_backup` show the active auth mode** — `app`, `token` or `none`.
-- **Catalog PRs are safe to auto-merge.** protoquinn may merge a catalog PR as soon as
+- **Catalog PRs are safe to auto-merge.** An automated reviewer may merge a catalog PR as soon as
   protoContent's CI is green, so each PR opens only after its branch holds the whole catalog,
   and if a PR merges while a later commit is landing, the pass reopens a fresh PR with the full
   catalog instead of stranding the new entries on a merged branch.
@@ -308,7 +308,7 @@ tools' replies and of how the skills told the agent to use them.
   bumper → 300 ms fade → Star CTA. `campaign_produce_video` defaults to them; montages and
   storyboards add them (`output.bookends`: auto | true | false — false for loop tiles); every
   `campaign_render` mp4 gets them (`bookends: brand | none`). Operator intro/outro settings win.
-- **Edge sweep only.** The Boot Seam transition is removed (Josh's call): `transition: boot_seam`
+- **Edge sweep only.** The Boot Seam transition is removed: `transition: boot_seam`
   is now a validation error that points at `edge_sweep`, `cut` or `fade`, and it is gone from
   `transitions.json` (profile 2.0.0).
 - **Brand intro:** splash → title card is a short crossfade; title card → main clip is the edge

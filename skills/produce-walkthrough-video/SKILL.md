@@ -21,7 +21,7 @@ the pipeline records, renders and checks itself, and you deliver. Nobody hand-dr
 between the request and the file — the one human gate is the operator's OK on the plan (and on
 anything you'd write into their repo).
 
-## The clip rules (Josh's, non-negotiable)
+## The clip rules (the maintainer's, non-negotiable)
 
 - **protoLabs bookends v1, always** (`intro: brand`, `outro: brand` — the defaults; never pass
   `none` unless the requester explicitly wants a bare clip): splash bumper → 300 ms fade → title

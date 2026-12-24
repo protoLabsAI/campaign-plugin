@@ -67,7 +67,7 @@ plain request). The `campaign_producer` subagent and its tool allowlist are desc
 
 Production is noisy: a take, a look, a fix, a re-take, a render, another look. Done in the
 operator's chat thread, every one of those replies stays in its context — a night of
-brandLaunch takes grew one thread from 64k to 478k prompt tokens (issue #48). The skills say
+one agent's takes grew one thread from 64k to 478k prompt tokens (issue #48). The skills say
 how to keep it small, and the tools are built for it:
 
 - **One asset per `task(campaign_producer)`.** The lead thread hands the producer one asset id

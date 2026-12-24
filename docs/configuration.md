@@ -56,8 +56,8 @@ Everything else has a working default; the media tools say what is missing.
 | `archive_enabled` | `false` | `live` | Library | yes | Back approved media up to protoContent. Needs a credential (app or token). See [Archive to protoContent](media-and-backup.md#archive-to-protocontent). |
 | `archive_repo` | `"protoLabsAI/protoContent"` | `live` | Library | yes | `owner/name` of the archive repo. |
 | `archive_catalog_dir` | `"specs/media/catalog"` | `live` | Library | yes | Folder for the per-campaign catalog JSON in the archive repo. |
-| `archive_app_id` | `0` | `live` | Library | yes | The GitHub App the backup acts as (protoquinn = `3282126`); 0 = off. When set, the app wins over `archive_token`. |
-| `archive_app_installation_id` | `0` | `live` | Library | yes | The app's installation (protoquinn on protoLabsAI = `121562683`); 0 = look it up from the repo. |
+| `archive_app_id` | `0` | `live` | Library | yes | The id of the GitHub App the backup acts as; 0 = off. When set, the app wins over `archive_token`. |
+| `archive_app_installation_id` | `0` | `live` | Library | yes | The app's installation id; 0 = look it up from the repo. |
 | `archive_app_private_key` | `""` | `live` | Library | secret | The app's PEM private key. A one-line paste is re-wrapped. Stored in `secrets.yaml`. |
 | `archive_app_private_key_path` | `""` | `live` | Library | yes | …or an absolute path to the `.pem` (chmod 600), used only when the secret is blank. |
 | `archive_token` | `""` | `live` | Library | secret | A fine-grained PAT on the archive repo only (Contents RW + Pull requests RW), used only when no app id is set. Stored in `secrets.yaml`. |
