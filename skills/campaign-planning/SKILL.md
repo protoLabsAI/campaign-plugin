@@ -59,6 +59,10 @@ For every lane, `campaign_asset_add(campaign_id, kind, title, lane, spec, owner,
   speed. A shorter target that forces cutting out action is the wrong target. (A launch
   montage is the exception that proves it: many short continuous beats — plan those with the
   `montage-editing` skill.)
+- `must_have`: what the finished file is **held to**, one short line each that anybody could check by
+  looking: `1080x1920`, `under 30 seconds`, `"Doors open at 7"` (words shown, in quotes), `ends on
+  the new row in the board`. Take them from what the operator asked for; three to six is usual.
+  One thing per line, so size and length can be measured. Taste ("feels premium") goes in `spec`.
 - `owner`: **agent** for anything a deterministic browser take can show; **operator** for
   anything that needs a human (a face, a voice, a physical device, a logged-in third-party
   account). Say why when it's the operator.

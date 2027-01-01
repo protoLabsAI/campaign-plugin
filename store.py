@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from . import limits
+from . import must_have as musts
 from .paths import data_dir
 
 DB_NAME = "campaign.db"
@@ -158,7 +159,10 @@ CREATE TABLE IF NOT EXISTS scripts (
 # never strands an operator's existing plan. ``status`` is plain TEXT (no CHECK constraint),
 # so a new status value needs no migration — old rows keep theirs.
 _ADDED_COLUMNS: dict[str, dict[str, str]] = {
-    "assets": {"superseded_by": "TEXT NOT NULL DEFAULT '[]'"},  # v0.3.3
+    "assets": {
+        "superseded_by": "TEXT NOT NULL DEFAULT '[]'",  # v0.3.3
+        "must_have": "TEXT NOT NULL DEFAULT '[]'",  # v0.12.0 — see must_have.py
+    },
     "campaigns": {
         "archived_from": "TEXT NOT NULL DEFAULT ''",  # v0.5.0 — the status an un-archive restores
         "archive_slug": "TEXT NOT NULL DEFAULT ''",  # v0.5.0 — pinned at first archive: the release tag + catalog name
@@ -211,7 +215,7 @@ def _read(sql: str, args: tuple = ()) -> list[dict[str, Any]]:
 
 def _row(r: sqlite3.Row) -> dict[str, Any]:
     d = dict(r)
-    for key, default in (("options", []), ("meta", {}), ("superseded_by", [])):
+    for key, default in (("options", []), ("meta", {}), ("superseded_by", []), ("must_have", [])):
         if key in d:
             try:
                 d[key] = json.loads(d[key] or json.dumps(default))
@@ -420,8 +424,10 @@ def add_asset(
     script_id: int = 0,
     meta: dict | None = None,
     notes: str = "",
+    must_have: Any = None,
 ) -> dict[str, Any]:
     require_campaign(campaign_id)
+    lines = musts.clean(must_have)
     kind = _choice(kind, ASSET_KINDS, "kind")
     owner = _choice(owner or "agent", OWNERS, "owner")
     status = _choice(status or "planned", ASSET_STATUSES[:5], "status")
@@ -431,8 +437,8 @@ def add_asset(
     with _write() as conn:
         cur = conn.execute(
             "INSERT INTO assets (campaign_id, lane_id, created, updated, kind, title, spec, owner, status, path,"
-            " size_bytes, width, height, duration_s, limit_id, parent_id, script_id, meta, notes)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " size_bytes, width, height, duration_s, limit_id, parent_id, script_id, meta, notes,"
+            " must_have) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 campaign_id,
                 int(lane_id or 0),
@@ -453,6 +459,7 @@ def add_asset(
                 int(script_id or 0),
                 json.dumps(meta or {}),
                 notes,
+                json.dumps(lines),
             ),
         )
         aid = cur.lastrowid
@@ -475,6 +482,7 @@ ASSET_UPDATABLE = (
     "meta",
     "notes",
     "superseded_by",
+    "must_have",
 )
 
 
@@ -592,6 +600,8 @@ def update_asset(asset_id: int, *, allow_failed_take: bool = False, **fields: An
         changes["spec"] = _spec_text(changes["spec"])
     if "meta" in changes:
         changes["meta"] = json.dumps(changes["meta"] or {})
+    if "must_have" in changes:
+        changes["must_have"] = json.dumps(musts.clean(changes["must_have"]))
     replacements = _superseded_by_ids(changes.pop("superseded_by", None))
     if replacements and changes.get("status") != "superseded":
         raise ValueError("superseded_by only goes with status='superseded'")
@@ -622,7 +632,7 @@ def update_asset(asset_id: int, *, allow_failed_take: bool = False, **fields: An
             changes["superseded_by"] = "[]"  # brought back into play
         merged = {**row, **changes}
         if changes.get("status") == "ready_for_review":
-            problems = review_gate(merged) + pacing_hold(merged)
+            problems = review_gate(merged) + pacing_hold(merged) + _must_have_hold(conn, merged)
             if failed_take(merged) and not allow_failed_take:
                 problems.append(
                     f"it is a FAILED take ({row.get('notes') or 'failed mid-shoot'}) — the footage stops at "
@@ -838,6 +848,7 @@ def move_rows(moves: dict[int, int], campaign_id: int, *, allow_approved: bool =
 _CLONE_COLS = (
     "kind", "title", "spec", "owner", "status", "path", "size_bytes", "width", "height", "duration_s",
     "limit_id", "parent_id", "script_id", "meta", "notes", "review_note", "reviewed_at", "superseded_by",
+    "must_have",
 )  # fmt: skip
 
 
@@ -854,6 +865,7 @@ def clone_asset(row: dict[str, Any], campaign_id: int, lane_id: int, *, allow_ap
     vals["spec"] = _spec_text(vals.get("spec"))
     vals["meta"] = json.dumps(vals.get("meta") or {})
     vals["superseded_by"] = json.dumps(list(vals.get("superseded_by") or []))
+    vals["must_have"] = json.dumps(list(vals.get("must_have") or []))
     for k in ("title", "path", "limit_id", "notes", "review_note", "reviewed_at"):
         vals[k] = str(vals.get(k) or "")
     for k in ("size_bytes", "width", "height", "parent_id", "script_id"):
@@ -909,6 +921,46 @@ def pacing_hold(asset: dict[str, Any]) -> list[str]:
         "pacing HELD it — " + "; ".join(held) + ". Fix the cut (campaign_render again), or keep it on "
         "purpose with keep_pacing='<why it's right as it is>'"
     ]
+
+
+# What takes the must-haves of the asset it was made from. A poster or a still is one frame of it.
+INHERITS_MUST_HAVE = ("clip", "gif", "montage")
+
+
+def _must_have_of(conn: sqlite3.Connection, asset: dict[str, Any]) -> tuple[list[str], int]:
+    row, seen = asset, set()
+    while True:
+        lines = row.get("must_have") or []
+        lines = json.loads(lines) if isinstance(lines, str) else lines
+        if lines:
+            return lines, int(row["id"])
+        seen.add(row["id"])
+        parent = int(row.get("parent_id") or 0)
+        if not parent or parent in seen or asset.get("kind") not in INHERITS_MUST_HAVE:
+            return [], 0
+        cur = conn.execute("SELECT * FROM assets WHERE id = ?", (parent,)).fetchone()
+        if cur is None:
+            return [], 0
+        row = _row(cur)
+
+
+def must_have_of(asset: dict[str, Any]) -> tuple[list[str], int]:
+    """An asset's must-haves and the id of the asset they're written on: its own, else those of the
+    nearest asset it was made from (a render has its take's). ``([], 0)`` when there are none."""
+    conn = connect()
+    try:
+        return _must_have_of(conn, asset)
+    finally:
+        conn.close()
+
+
+def _must_have_hold(conn: sqlite3.Connection, merged: dict[str, Any]) -> list[str]:
+    """Why its must-haves keep an asset from the AGENT's ready_for_review (#79)."""
+    if merged.get("kind") == "copy_ref":
+        return []
+    lines, _ = _must_have_of(conn, merged)
+    meta = merged.get("meta")
+    return musts.problems(lines, {**merged, "meta": json.loads(meta or "{}") if isinstance(meta, str) else meta})
 
 
 def review_gate(asset: dict[str, Any]) -> list[str]:
