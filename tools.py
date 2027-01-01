@@ -747,8 +747,8 @@ def build_tools(registry):
                 else "it has no file now."
             )
         if status == "ready_for_review":
-            left = [n for n in notesmod.listing(a["campaign_id"], state="open") if n["asset_id"] != a["id"]]
-            if ids := ", ".join(f"#{i}" for i in sorted({n["asset_id"] for n in left})):
+            left = [n for n in notesmod.listing(a["campaign_id"], state="open") if notesmod.about(n) != a["id"]]
+            if ids := ", ".join(f"#{i}" for i in sorted({notesmod.about(n) for n in left})):
                 out += f"\nThe operator's notes on {ids} are still open. If this replaces one, answer them now."
         return out
 
@@ -827,15 +827,17 @@ def build_tools(registry):
         same_as: the id of an earlier note that makes the same point (n12), so repeats are counted."""
         try:
             root = lessons.check_same(note_id, same_as) if same_as else ""
+            was = notesmod.get(note_id)
+            about = notesmod.about(was) if was else 0
             n = notesmod.answer(note_id, did, asset_id, at)
             times = lessons.mark_same(note_id, root) if root else 0
         except ValueError as e:
             return f"Not answered — {e}"
         _emit("note_answered", {"campaign_id": n["campaign_id"], "asset_id": n["asset_id"], "note_id": n["id"]})
-        left = len([x for x in notesmod.listing(n["campaign_id"], state="open") if x["asset_id"] == n["asset_id"]])
+        left = notesmod.counts(n["campaign_id"]).get(about, {}).get("open", 0)
         said = f"The operator has now said this {times} times. " if times else ""
         return f"Answered note {n['id']}. {said}" + (
-            f"{left} still open on #{n['asset_id']}." if left else f"Every note on #{n['asset_id']} is answered."
+            f"{left} still open on #{about}." if left else f"Every note on #{about} is answered."
         )
 
     @tool

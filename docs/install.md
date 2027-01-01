@@ -36,4 +36,4 @@ Planning needs none of the media pieces; the media tools say exactly what's miss
    Planning works without any of these; the media tools say exactly what's missing.
 4. Ask the agent: *"Plan a launch campaign for <product> at <url>"* — then *"produce the
    agent-owned assets"* (it hands that to the `campaign_producer` subagent), then open the
-   **Campaign Studio** rail view to approve or reject what came back.
+   **Campaign Studio** rail view to approve what came back, or send it back with notes.

@@ -2,8 +2,8 @@
 
 Chat is where campaigns are planned and produced. This page does the one thing a chat
 transcript can't: show every clip, GIF, still and card of a campaign at once, playable,
-with its status, size and dimensions — and give the operator the approve/reject buttons
-that only they hold.
+with its status, size and dimensions — and give the operator the review that only they hold:
+approve, or pin notes to moments and send them back (the screen is in ``review_page.py``).
 
 Four-rules-compliant (plugin-views guide): served PUBLIC at ``/plugins/campaign/view``;
 every byte of data and media comes from the GATED ``/api/plugins/campaign/*`` through the
@@ -12,6 +12,8 @@ themed only from ``--pl-*`` tokens.
 """
 
 from __future__ import annotations
+
+from . import review_page
 
 PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -68,13 +70,11 @@ PAGE = r"""<!doctype html>
   .warn{color:var(--pl-color-danger,#e5484d);font-size:11px}
   .note{color:var(--pl-color-fg-muted,#999);font-size:11px;white-space:pre-wrap}
   .actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
-  .reject{display:none;flex-direction:column;gap:6px}
-  .card.rejecting .reject{display:flex}
   .supersede{display:none;flex-direction:column;gap:6px}
   .card.superseding .supersede{display:flex}
-  .reject textarea{min-height:44px;resize:vertical}
   .empty{color:var(--pl-color-fg-muted,#999);padding:16px 2px}
   #err{display:block;margin-bottom:10px}
+/*REVIEW_CSS*/
   [hidden]{display:none !important}
 </style>
 <script>
@@ -100,6 +100,7 @@ PAGE = r"""<!doctype html>
     <label class="toggle" title="Campaigns set aside with campaign_archive — their assets are untouched">
       <input type="checkbox" id="show-archived"> Show archived <span id="arch-n"></span></label>
     <span class="spacer"></span>
+    <button id="earlier">Earlier notes</button>
     <button id="refresh" title="Reload">Refresh</button>
   </header>
   <div id="err" class="pl-callout pl-callout--error" hidden></div>
@@ -254,15 +255,13 @@ PAGE = r"""<!doctype html>
         (a.pruned && a.status !== "superseded" ? `<div class="note">File pruned by retention — the row stays because another asset names it</div>` : "") +
         (replaces ? `<div class="note">Replaces ${esc(replaces)}</div>` : "") +
         (a.review_note ? `<div class="note">Review: ${esc(a.review_note)}</div>` : "") +
+        noteLine(a) +
         `<div class="actions">` +
           (a.can_review && a.status !== "approved" ? `<button class="ok" data-act="approve">Approve</button>` : "") +
-          (a.can_review && a.status !== "rejected" ? `<button class="no" data-act="reject">Reject…</button>` : "") +
+          (canOpen(a) ? `<button data-act="review">Review…</button>` : "") +
           (a.status === "approved" ? `<button data-act="supersede">Supersede…</button>` : "") +
           (a.path ? `<button data-act="copy" title="relative to the campaign media folder">Copy path</button>` : "") +
         `</div>` +
-        `<div class="reject"><textarea placeholder="What should change? (the agent reads this)"></textarea>` +
-          `<div class="actions"><button class="no" data-act="reject-confirm">Reject</button>` +
-          `<button data-act="reject-cancel">Cancel</button></div></div>` +
         `<div class="supersede"><input placeholder="Replaced by asset id(s), e.g. 42 43" aria-label="Replaced by">` +
           `<textarea placeholder="Why it's retired (optional)"></textarea>` +
           `<div class="actions"><button data-act="supersede-confirm">Supersede</button>` +
@@ -293,7 +292,7 @@ PAGE = r"""<!doctype html>
   }
   function wireImage(box, url, a){
     box.classList.add("pl-markdown");
-    box.querySelector('[data-streamdown="image"]').addEventListener("click", () => openLightbox(url, a.title));
+    box.querySelector('[data-streamdown="image"]').addEventListener("click", () => canOpen(a) ? openReview(a) : openLightbox(url, a.title));
     box.querySelector('[data-img="fullscreen"]').addEventListener("click", () => openLightbox(url, a.title));
     box.querySelector('[data-img="download"]').addEventListener("click", () => {
       const name = String(a.path || "").split("/").pop() || `asset-${a.id}`;
@@ -388,14 +387,20 @@ PAGE = r"""<!doctype html>
     if (!a || box.dataset.done) return;
     box.dataset.done = "1";
     try {
-      let url = blobs.get(a.id);
-      if (!url) { url = URL.createObjectURL(await api(`/file/${a.id}`).then(r => r.blob())); blobs.set(a.id, url); }
-      const isVideo = /\.(webm|mp4|mov)$/i.test(a.path || "");
+      const url = await media(a);
+      const isVideo = isVideoFile(a), opens = isVideo && canOpen(a);
       box.innerHTML = isVideo
         // #t=0.5 — a raw take's first frame is the blank page before navigation.
-        ? `<video src="${url}#t=0.5" controls muted loop playsinline preload="metadata"></video>`
+        ? `<video src="${url}#t=0.5" ${opens ? "" : "controls"} muted loop playsinline preload="metadata"></video>` +
+          (opens ? `<span class="glyph">${ICON_PLAY}</span>` : "")
         : imageMarkup(url, a.title);
       if (!isVideo) wireImage(box, url, a);
+      if (opens) {
+        box.classList.add("opens"); box.tabIndex = 0; box.setAttribute("role", "button");
+        box.setAttribute("aria-label", `Review ${a.title || "#" + a.id}`);
+        box.addEventListener("click", () => openReview(a));
+        box.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); openReview(a); } });
+      }
     } catch (e) { box.textContent = "preview failed: " + e.message; }
   }
   const observer = new IntersectionObserver((entries) => {
@@ -412,8 +417,7 @@ PAGE = r"""<!doctype html>
         () => { btn.textContent = "Copy failed"; });
       return;
     }
-    if (act === "reject") { el.classList.add("rejecting"); el.querySelector(".reject textarea").focus(); return; }
-    if (act === "reject-cancel") { el.classList.remove("rejecting"); return; }
+    if (act === "review") return openReview(a);
     if (act === "supersede") { el.classList.add("superseding"); el.querySelector(".supersede input").focus(); return; }
     if (act === "supersede-cancel") { el.classList.remove("superseding"); return; }
     if (act === "supersede-confirm") {
@@ -429,19 +433,19 @@ PAGE = r"""<!doctype html>
       } catch (e) { showErr(`Could not supersede #${a.id}: ${e.message}`); btn.disabled = false; }
       return;
     }
-    if (act === "approve" || act === "reject-confirm") {
-      const decision = act === "approve" ? "approve" : "reject";
-      const note = decision === "reject" ? el.querySelector(".reject textarea").value : "";
+    if (act === "approve") {
+      if (a.pinned?.draft) { await openReview(a); if (S) approve(); return; }  // it asks about the unsent notes
       btn.disabled = true;
       try {
         await api(`/assets/${a.id}/review`, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ decision, note }) });
+          body: JSON.stringify({ decision: "approve" }) });
         showErr("");
         await loadAssets();
-      } catch (e) { showErr(`Could not ${decision} #${a.id}: ${e.message}`); btn.disabled = false; }
+      } catch (e) { showErr(`Could not approve #${a.id}: ${e.message}`); btn.disabled = false; }
     }
   }
 
+/*REVIEW_JS*/
   function render(){
     chips();
     const grid = document.getElementById("grid");
@@ -480,4 +484,4 @@ PAGE = r"""<!doctype html>
   setTimeout(boot, 800);
 </script>
 </body></html>
-"""
+""".replace("/*REVIEW_CSS*/\n", review_page.CSS).replace("/*REVIEW_JS*/\n", review_page.JS)
