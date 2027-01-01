@@ -739,6 +739,13 @@ def build_tools(registry):
             return f"Not updated — {e}"
         _emit("asset_registered", {"campaign_id": a["campaign_id"], "asset_id": a["id"], "status": a["status"]})
         out = "Updated:\n" + _asset_line(a)
+        if row["status"] == "ready_for_review" and status is None and a["status"] != "ready_for_review":
+            out += "\nIt is no longer up for review: " + (
+                "the new file hasn't passed the checks. Look at it, then set status='ready_for_review' again, "
+                "which says what is missing."
+                if a["path"]
+                else "it has no file now."
+            )
         if status == "ready_for_review":
             left = [n for n in notesmod.listing(a["campaign_id"], state="open") if n["asset_id"] != a["id"]]
             if ids := ", ".join(f"#{i}" for i in sorted({n["asset_id"] for n in left})):

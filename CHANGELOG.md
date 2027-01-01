@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A swapped file is checked again (#83).** Giving an asset that is up for review another file used to
+  skip every check. If the new file doesn't pass them, the asset goes back to `rendered`, and the reply
+  says so.
 - **Earlier notes (#81).** When the agent plans an asset it's shown up to five of the operator's earlier
   notes that fit, with what was done about each: same kind and channel first, then the ones said most
   often. They come from answered notes and from rejected assets that were replaced, in any campaign.
