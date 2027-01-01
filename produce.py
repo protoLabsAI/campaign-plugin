@@ -1058,6 +1058,7 @@ def _deliver(job: dict[str, Any], c: dict[str, Any], out: dict[str, Any], hooks:
             try:
                 store.update_asset(delivery["assets"][key], status="ready_for_review")
             except ValueError as e:
+                delivery.setdefault("held", {})[key] = str(e)
                 _log(job, f"couldn't mark {key} ready_for_review: {e}")
     if hooks.save_media:
         for key, mime in (
@@ -1136,6 +1137,12 @@ def _finish(job: dict[str, Any], hooks: Hooks) -> None:
             log.warning("[campaign] video %s: couldn't nudge the chat: %s", job["id"], e)
 
 
+def _held(delivery: dict[str, Any]) -> str:
+    """The cuts that couldn't go up for review, one line each with the reason."""
+    ids = delivery.get("assets") or {}
+    return "\n".join(f"- {key} (#{ids.get(key)}): {why}" for key, why in delivery["held"].items())
+
+
 def completion_prompt(job: dict[str, Any]) -> str:
     """The follow-up turn the requesting chat gets when the job ends: hand the files over."""
     d = job.get("delivery") or {}
@@ -1153,6 +1160,13 @@ def completion_prompt(job: dict[str, Any]) -> str:
                 f"save_file_artifact(path={files.get('final')!r}, title={job['inputs']['title']!r}) and "
                 f"save_file_artifact(path={files.get('sheet')!r}, title='review sheet'), then reply with "
                 f"{status_call} — its gate table and links."
+            )
+        if d.get("held"):
+            return (
+                f"[campaign] Video job {job['id']} ({job['inputs']['title']!r}) finished and passed its own "
+                f"gates, but it is NOT up for review yet:\n{_held(d)}\nSettle that first (LOOK at the file, then "
+                f"campaign_asset_update with must_have_answers and status='ready_for_review', or make it again). "
+                f"Then: {how}"
             )
         return (
             f"[campaign] Video job {job['id']} ({job['inputs']['title']!r}) finished and passed every "
@@ -1204,6 +1218,8 @@ def summary(job: dict[str, Any], verbose: bool = False) -> str:
         lines.append("Why it isn't done:")
         lines += [f"- {clip_line(r)}" for r in job["reasons"]]
     d = job.get("delivery") or {}
+    if d.get("held"):
+        lines += ["Not up for review yet (as of delivery):", _held(d)]
     bases = link_bases()
     files = d.get("files") or {}
     if files:

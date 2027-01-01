@@ -6,7 +6,7 @@ import sqlite3
 
 import campaign
 import pytest
-from campaign import must_have, paths, store
+from campaign import must_have, paths, produce, store
 
 
 def _row(**kw):
@@ -124,6 +124,22 @@ def test_an_asset_planned_as_a_gif_or_still_passes_its_list_to_the_one_rendered_
     assert "320x240" in _update(tools, asset_id=made["id"], status="ready_for_review")
     other = {"gif": "still", "still": "gif"}[kind]
     assert store.must_have_of({**store.get_asset(made["id"]), "kind": other}) == ([], 0)
+
+
+@pytest.mark.parametrize("line, held", [("the row lands on the board", True), ("under 30 seconds", False)])
+def test_a_video_job_says_when_a_must_have_keeps_its_cut_from_review(line, held):
+    c = store.create_campaign("Launch")
+    take = _clip(c, "take.mp4", must_have=[line])
+    cut = dict(path=take["path"], size_bytes=100, width=1080, height=1920, duration_s=12.0)
+    job = {"id": "j1", "status": "done", "take": {"asset_id": take["id"]}, "inputs": {"title": "Demo"},
+           "outputs": {}, "log": []}  # fmt: skip
+    job["inputs"] |= {"quality": "2k", "intro": "", "outro": ""}
+    produce._deliver(job, c, {"final": cut, "gh": cut}, produce.Hooks())
+    final = store.get_asset(job["delivery"]["assets"]["final"])
+    assert final["status"] == ("rendered" if held else "ready_for_review")
+    for text in (produce.completion_prompt(job), produce.summary(job)):
+        assert (line in text and f"#{final['id']}" in text) is held
+    assert ("passed every self-review gate" in produce.completion_prompt(job)) is not held
 
 
 def test_a_parent_loop_ends():
