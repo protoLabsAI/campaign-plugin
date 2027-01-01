@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Earlier notes (#81).** When the agent plans an asset it's shown up to five of the operator's earlier
+  notes that fit, with what was done about each: same kind and channel first, then the ones said most
+  often. They come from answered notes and from rejected assets that were replaced, in any campaign.
+  `campaign_note_answer(same_as="n12")` counts a repeat. The operator can turn one off
+  (`POST /earlier-notes/{key}`).
 - **Notes pinned to a moment (#80), groundwork.** A note holds a time, a spot in the frame, the
   text and a picture of that frame. The agent reads them with `campaign_notes` and answers each
   with `campaign_note_answer`: what it did, in which asset and where, with a picture of the

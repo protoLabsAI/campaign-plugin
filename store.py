@@ -171,6 +171,11 @@ CREATE TABLE IF NOT EXISTS notes (
     before_path     TEXT NOT NULL DEFAULT '',
     after_path      TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS earlier_notes (
+    key      TEXT PRIMARY KEY,
+    same_as  TEXT NOT NULL DEFAULT '',
+    off      INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS idx_notes_asset ON notes(asset_id);
 CREATE INDEX IF NOT EXISTS idx_notes_campaign ON notes(campaign_id);
 """

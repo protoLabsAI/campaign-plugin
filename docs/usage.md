@@ -100,3 +100,15 @@ or a GIF does. A montage you join from separate clips needs its own list.
 
 The agent can't mark an asset ready while a line is wrong or unanswered, and a new file has to be
 answered again. `campaign_asset` shows where each line stands. You can approve anything you like.
+
+## Earlier notes
+
+What you said about one clip is there for the next. When the agent plans an asset, it's shown up to five
+of your earlier notes that fit: the same kind and channel first, then the ones you've said most often.
+Each has what was done about it. They come from notes the agent has answered, and from assets you
+rejected that were then replaced, in every campaign. Notes on clips aren't shown for stills and cards,
+or the reverse.
+
+When you make the same point again, the agent can mark it as a repeat, and the list says how many times
+you've said it. If one no longer holds, turn it off: `POST /api/plugins/campaign/earlier-notes/n12` with
+`{"off": true}`.
