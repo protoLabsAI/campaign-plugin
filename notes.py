@@ -101,8 +101,12 @@ def _save_frame(note_id: int, asset: dict[str, Any], at_s: float | None, which: 
 
 
 def _drop(path: str) -> None:
-    if path and paths.is_contained(path):
-        Path(path).unlink(missing_ok=True)
+    """Delete a note's picture. The note is already written, so a file that won't go is only logged."""
+    try:
+        if path and paths.is_contained(path):
+            Path(path).unlink(missing_ok=True)
+    except OSError as e:
+        log.warning("[campaign] couldn't delete the note picture %s: %s", path, e)
 
 
 def picture_campaign(n: dict[str, Any]) -> int:

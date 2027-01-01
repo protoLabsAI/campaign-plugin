@@ -161,6 +161,20 @@ def test_notes_move_with_their_asset(app, camp):
     assert notes.answer(n["id"], "Slowed it to 1x", a["id"], 2)["state"] == "answered"
 
 
+def test_a_picture_that_wont_delete_doesnt_fail_the_removal(app, camp, monkeypatch):
+    n = notes.add(_clip(camp)["id"], "Too fast here", 2)
+    frame = paths.campaign_dir(camp["id"], camp["name"]) / "f.jpg"
+    frame.write_bytes(b"jpg")
+    notes._set(n["id"], ("open",), before_path=str(frame))
+
+    def locked(self, missing_ok=False):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(Path, "unlink", locked)
+    assert app.http.delete(f"{API}/notes/{n['id']}", headers=AUTH).status_code == 200
+    assert notes.get(n["id"]) is None
+
+
 def test_a_time_never_reads_as_sixty_seconds():
     assert [notes.clock(t) for t in (4.2, 59.94, 59.96, 125)] == ["0:04.2", "0:59.9", "1:00.0", "2:05.0"]
 
