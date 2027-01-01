@@ -190,7 +190,12 @@ def connect() -> sqlite3.Connection:
         have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
         for name, decl in cols.items():
             if name not in have:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+                try:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+                except sqlite3.OperationalError as e:
+                    # another connection added it since we looked: that's the column we wanted
+                    if "duplicate column name" not in str(e):
+                        raise
     return conn
 
 
@@ -923,8 +928,9 @@ def pacing_hold(asset: dict[str, Any]) -> list[str]:
     ]
 
 
-# What takes the must-haves of the asset it was made from. A poster or a still is one frame of it.
-INHERITS_MUST_HAVE = ("clip", "gif", "montage")
+# What takes the must-haves of the asset it was made from. A poster or a still is one frame of it, and
+# a GIF is a smaller, shorter companion: neither is the file the list is about.
+INHERITS_MUST_HAVE = ("clip", "montage")
 
 
 def _must_have_of(conn: sqlite3.Connection, asset: dict[str, Any]) -> tuple[list[str], int]:

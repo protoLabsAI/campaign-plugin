@@ -655,7 +655,8 @@ def build_tools(registry):
         pacing is refused too, unless keep_pacing='<why it's right as it is>' records the reason.
         Its must_have lines (its own, or those of the asset it was made from) hold it too: size,
         length and fps are measured; answer the others with must_have_answers={line number: 'where
-        in the file it can be seen'} after looking. Answers are for this file only. Change must_have
+        in the file it can be seen'} after looking. Answers are for this file only. A cut meant to be
+        different (a vertical version) gets its own must_have. Change must_have
         when the operator changes what they want, never to get a file through."""
         try:
             row = store.get_asset(asset_id)

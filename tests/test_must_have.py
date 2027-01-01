@@ -106,8 +106,8 @@ def test_renders_take_the_list_of_what_they_were_made_from_but_stills_dont(tools
     assert store.must_have_of(cut) == (["under 10 seconds"], take["id"])
     assert "the file is 12.0 s" in _update(tools, asset_id=cut["id"], status="ready_for_review")
     assert f"Must have (from #{take['id']})" in tools.tool("campaign_asset").invoke({"asset_id": cut["id"]})
-    still = {**cut, "kind": "still"}
-    assert store.must_have_of(still) == ([], 0)
+    for kind in ("still", "gif"):
+        assert store.must_have_of({**cut, "kind": kind}) == ([], 0)
     own = _clip(c, "own.mp4", parent_id=take["id"], must_have=["12 seconds"])
     assert store.update_asset(own["id"], status="ready_for_review")["status"] == "ready_for_review"
 
@@ -144,3 +144,17 @@ def test_an_older_database_gains_the_column():
     conn.commit()
     conn.close()
     assert store.get_asset(a["id"])["must_have"] == []
+
+
+def test_two_connections_may_upgrade_the_database_at_once(monkeypatch):
+    _clip(store.create_campaign("Launch"))
+    real = sqlite3.connect
+
+    class Late(sqlite3.Connection):
+        """Sees the columns as they were before the other connection added them."""
+
+        def execute(self, sql, *a):
+            return super().execute("SELECT 'id' AS name" if sql.startswith("PRAGMA table_info") else sql, *a)
+
+    monkeypatch.setattr(store.sqlite3, "connect", lambda *a, **k: real(*a, **k, factory=Late))
+    store.connect().close()
