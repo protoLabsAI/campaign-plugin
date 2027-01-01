@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.12.0
+
 - **A swapped file is checked again (#83).** Giving an asset that is up for review another file used to
   skip every check. If the new file doesn't pass them, the asset goes back to `rendered`, and the reply
   says so.

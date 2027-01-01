@@ -22,7 +22,7 @@ import logging
 
 log = logging.getLogger("protoagent.plugins.campaign")
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 
 
 def _host_store(registry) -> str:
