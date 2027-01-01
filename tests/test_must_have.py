@@ -142,6 +142,21 @@ def test_a_video_job_says_when_a_must_have_keeps_its_cut_from_review(line, held)
     assert ("passed every self-review gate" in produce.completion_prompt(job)) is not held
 
 
+def test_another_file_under_a_ready_asset_has_to_pass_again(tools):
+    c = store.create_campaign("Launch")
+    a = _clip(c, "a.mp4", must_have=["the row lands"])
+    _update(tools, asset_id=a["id"], must_have_answers={"1": "at 0:11, third column"}, status="ready_for_review")
+    assert "no longer" not in _update(tools, asset_id=a["id"], title="New title")
+    assert store.get_asset(a["id"])["status"] == "ready_for_review"
+    b = _clip(c, "b.mp4")
+    out = _update(tools, asset_id=a["id"], path=b["path"])
+    assert "no longer up for review" in out and store.get_asset(a["id"])["status"] == "rendered"
+    free = _clip(c, "free.mp4")  # nothing to answer: a good file keeps its place
+    store.update_asset(free["id"], status="ready_for_review")
+    assert store.update_asset(free["id"], path=b["path"])["status"] == "ready_for_review"
+    assert store.update_asset(free["id"], path="")["status"] == "planned"
+
+
 def test_a_parent_loop_ends():
     c = store.create_campaign("Launch")
     a = _clip(c, "a.mp4")

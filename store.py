@@ -702,7 +702,10 @@ def update_asset(asset_id: int, *, allow_failed_take: bool = False, **fields: An
         elif "status" in changes and row["status"] == "superseded":
             changes["superseded_by"] = "[]"  # brought back into play
         merged = {**row, **changes}
-        if changes.get("status") == "ready_for_review":
+        # a new file under an asset that is already up for review has to pass the same checks
+        swapped = row["status"] == "ready_for_review" and "status" not in changes
+        swapped = swapped and changes.get("path", row["path"]) != row["path"]
+        if changes.get("status") == "ready_for_review" or swapped:
             problems = review_gate(merged) + pacing_hold(merged) + _must_have_hold(conn, merged)
             if failed_take(merged) and not allow_failed_take:
                 problems.append(
@@ -713,7 +716,9 @@ def update_asset(asset_id: int, *, allow_failed_take: bool = False, **fields: An
                 )
             if open_ids := _open_notes(conn, [int(asset_id), *_replaces(conn, merged)]):
                 problems.append(f"the operator's notes aren't all answered ({open_ids}): campaign_notes lists them")
-            if problems:
+            if problems and swapped:
+                changes["status"] = "rendered" if merged["path"] else "planned"
+            elif problems:
                 raise ValueError("not ready for review: " + "; ".join(problems))
         if changes:
             sets = ", ".join(f"{k} = ?" for k in changes)
