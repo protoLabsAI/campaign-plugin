@@ -419,6 +419,28 @@ def build_data_router(emit: Callable[[str, dict], Any] | None = None):
             raise HTTPException(404, "no picture for this note")
         return FileResponse(raw, media_type="image/jpeg", headers=SAFE_HEADERS)
 
+    # Earlier notes (lessons.py): what the agent is shown from past assets. Only the operator turns one off.
+    class EarlierChange(BaseModel):
+        off: bool
+
+    def _public_earlier(e: dict[str, Any]) -> dict[str, Any]:
+        return {k: e[k] for k in ("key", "said", "did", "when", "kind", "lane", "times", "approved", "off")}
+
+    @router.get("/earlier-notes")
+    def _earlier_notes() -> JSONResponse:
+        from . import lessons
+
+        return JSONResponse({"notes": [_public_earlier(e) for e in lessons.listing()]})
+
+    @router.post("/earlier-notes/{key}")
+    def _earlier_turn(key: str, body: EarlierChange) -> JSONResponse:
+        from . import lessons
+
+        try:
+            return JSONResponse({"note": _public_earlier(lessons.turn(key, body.off))})
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from None
+
     # Retention (retention.py): the last scheduled report, a fresh dry run, and the operator's
     # own real run — which works whatever retention_mode says (the operator IS the authority the
     # mode stands in for). Never touches an approved or ready-for-review asset. Sync routes: the

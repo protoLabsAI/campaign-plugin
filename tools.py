@@ -19,7 +19,22 @@ from typing import Annotated, Any
 
 from langchain_core.tools import tool
 
-from . import cards, deps, limits, look, montage, pacing, paths, produce, render, sandbox, shoot, shotscript, store
+from . import (
+    cards,
+    deps,
+    lessons,
+    limits,
+    look,
+    montage,
+    pacing,
+    paths,
+    produce,
+    render,
+    sandbox,
+    shoot,
+    shotscript,
+    store,
+)
 from . import master as mastering
 from . import must_have as must_haves
 from . import notes as notesmod
@@ -275,6 +290,12 @@ def _asset_line(a: dict[str, Any], notes: bool = False) -> str:
     )
 
 
+def _earlier(a: dict[str, Any]) -> str:
+    """The operator's earlier notes that fit this asset (lessons.py), or ""."""
+    lane = store.lane_by_id(a["campaign_id"], a["lane_id"]) if a.get("lane_id") else None
+    return lessons.brief(a["kind"], lane["name"] if lane else "")
+
+
 def asset_detail(a: dict[str, Any]) -> str:
     """One asset in full — notes, review note, family, and the meta (marks, render spec) an agent
     recorded — so a re-cut or a background producer can pick up where the last run stopped."""
@@ -313,6 +334,8 @@ def asset_detail(a: dict[str, Any]) -> str:
     if lines:
         out.append("\n## Must have" + (f" (from #{source})" if source != a["id"] else ""))
         out += must_haves.report(lines, a)
+    if not a.get("path") and (earlier := _earlier(a)):  # not made yet: it can still follow them
+        out.append("\n" + earlier)
     out.append("\n## Notes\n" + (a.get("notes") or "(none)"))
     if a.get("review_note"):
         out.append("\n## Review note\n" + a["review_note"])
@@ -627,7 +650,8 @@ def build_tools(registry):
         except ValueError as e:
             return f"Not added — {e}"
         _emit("asset_registered", {"campaign_id": campaign_id, "asset_id": a["id"], "status": a["status"]})
-        return f"Added asset #{a['id']} ({a['kind']}, planned, owner {a['owner']})."
+        out = f"Added asset #{a['id']} ({a['kind']}, planned, owner {a['owner']})."
+        return "\n".join(x for x in (out, _earlier(a)) if x)
 
     @tool
     def campaign_asset_update(
@@ -779,22 +803,31 @@ def build_tools(registry):
                 out.append(
                     f"    picture: campaign_view(campaign_id={notesmod.picture_campaign(n)}, path={n['before_path']!r})"
                 )
+        about = next((store.get_asset(n["asset_id"]) for n in rows if n["state"] == "open"), None)
+        if about and (earlier := _earlier(about)):
+            out.append(earlier)
         return "\n".join(out) or "No open notes."
 
     @tool
-    def campaign_note_answer(note_id: int, did: str, asset_id: int = 0, at: float | None = None) -> str:
+    def campaign_note_answer(
+        note_id: int, did: str, asset_id: int = 0, at: float | None = None, same_as: str = ""
+    ) -> str:
         """Answer one of the operator's open notes after making the change. did says what changed, in a
         sentence they can check ("The cursor now moves straight to Save, with no jump"). asset_id is
         the asset that has it, and at the second in it where it shows: the operator sees that frame
         beside the one they marked, so look at it first. If you decided against the change, leave
-        asset_id out and say why. Answer every note one by one; only the operator closes one."""
+        asset_id out and say why. Answer every note one by one; only the operator closes one.
+        same_as: the id of an earlier note that makes the same point (n12), so repeats are counted."""
         try:
+            root = lessons.check_same(note_id, same_as) if same_as else ""
             n = notesmod.answer(note_id, did, asset_id, at)
+            times = lessons.mark_same(note_id, root) if root else 0
         except ValueError as e:
             return f"Not answered — {e}"
         _emit("note_answered", {"campaign_id": n["campaign_id"], "asset_id": n["asset_id"], "note_id": n["id"]})
         left = len([x for x in notesmod.listing(n["campaign_id"], state="open") if x["asset_id"] == n["asset_id"]])
-        return f"Answered note {n['id']}. " + (
+        said = f"The operator has now said this {times} times. " if times else ""
+        return f"Answered note {n['id']}. {said}" + (
             f"{left} still open on #{n['asset_id']}." if left else f"Every note on #{n['asset_id']} is answered."
         )
 

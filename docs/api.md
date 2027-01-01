@@ -45,6 +45,8 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7870/api/plugins/campaig
 | `POST` | `/api/plugins/campaign/notes/{note_id}` | `{"action": "edit" \| "accept" \| "reopen", "text": ""}`. `edit` only while it's open; `accept` only once it's answered; `reopen` adds `text` to what was said. 400 when the note has moved on. |
 | `DELETE` | `/api/plugins/campaign/notes/{note_id}` | Remove an open note and its picture. An answered one stays as the record. |
 | `GET` | `/api/plugins/campaign/notes/{note_id}/frame/{which}` | The `before` or `after` picture (JPEG). 404 when there is none. |
+| `GET` | `/api/plugins/campaign/earlier-notes` | The operator's earlier notes as the agent can be shown them: `key`, `said`, `did`, `times`, `approved`, `off` |
+| `POST` | `/api/plugins/campaign/earlier-notes/{key}` | Stop showing one to the agent, or show it again: `{"off": true}`. `key` as listed (`n12`, `a7`); `404` if there is none |
 | `GET` | `/api/plugins/campaign/retention` | The last saved retention report plus a fresh dry-run plan (`?campaign_id=` narrows it; 0 = all). See [Retention](media-and-backup.md#retention). |
 | `POST` | `/api/plugins/campaign/retention/prune` | `{"dry_run": true, "campaign_id": 0}` returns the plan; `{"dry_run": false}` prunes now, **whatever `retention_mode` says** (the operator is the authority the mode stands in for). Never touches an approved or ready-for-review asset. |
 | `GET` | `/api/plugins/campaign/videos` | The 50 most recent `campaign_produce_video` jobs, each as below. A malformed record is skipped, never a 500. |

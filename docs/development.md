@@ -44,6 +44,7 @@ playwright. CI runs both: the unit job, and an integration job that installs Chr
 | `pacing.py` | `campaign_pacing`: frame-difference and caption checks against the craft defaults, channel budgets, the holds that keep a clip out of review, weakest/strongest windows, the words-only script |
 | `must_have.py` | The must-have list: what an asset is held to before review, measured or answered |
 | `notes.py` | Notes pinned to a moment: the operator writes them, the agent answers, before and after frames |
+| `lessons.py` | Earlier notes: examples built from answered notes and replaced assets, repeats counted, the few that fit an asset |
 | `score.py` | `campaign_score`: the bundled catalog (`audio/catalog.json`, see `audio/NOTICE.md`), the licensed bed library, the two-pass loudness-normalised mux |
 | `paths.py` | The data dir and media root |
 | `shotscript.py` | Shot-script parsing and validation |
