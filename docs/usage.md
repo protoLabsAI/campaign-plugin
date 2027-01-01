@@ -70,7 +70,8 @@ the [HTTP API reference](api.md).
 
 When the next version is up for review, the card says how many answers there are to look at. Each shows
 your note, the frame before and after, and what was done. **Looks right** closes it. **Reopen** makes it a
-draft again, to send back with any new ones. The agent can't offer a version for review while a note about
+draft again, to send back with any new ones. While you have drafts on a clip the agent
+can't retire it, and it's told only that you haven't finished. It can't offer a version for review while a note about
 it, or about the one before it, is unanswered.
 
 Keys: Space or K plays, the left and right arrows move a second (5 with Shift), `,` and `.` move a frame, N adds a

@@ -570,6 +570,13 @@ def registry():
     return FakeRegistry()
 
 
+def sent_note(asset_id, text, *where):
+    """A note the agent already has, without sending the asset back."""
+    from campaign import notes
+
+    return notes._set(notes.add(asset_id, text, *where)["id"], ("draft",), state="open")
+
+
 def have_ffmpeg() -> bool:
     return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 

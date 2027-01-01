@@ -1,7 +1,7 @@
 """The gallery's review screen: watch a clip, pin notes to moments, send them back, check the answers (#80).
 
-CSS and JavaScript that ``view.py`` puts into its page. It shares that page's ``api``, ``esc``, ``state``,
-``blobs`` and ``loadAssets``. A saved note is a draft until the operator sends it; nothing here talks to
+CSS and JavaScript that ``view.py`` puts into its page. It shares that page's ``api``, ``esc``, ``blobs``,
+``loadAssets`` and small helpers. A saved note is a draft until the operator sends it; nothing here talks to
 the agent.
 """
 
@@ -99,7 +99,7 @@ JS = r"""
   const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
   const share = (n) => Math.min(1, Math.max(0, n));
   const isVideoFile = (a) => /\.(webm|mp4|mov)$/i.test(a.path || "");
-  const canOpen = (a) => !retired(a) && (a.has_file || (a.kind === "copy_ref" && a.can_review));
+  const canOpen = (a) => !retired(a) && (a.has_file || a.can_review);
   const ICON_PLAY = '<svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M4 2l12 7-12 7z"/></svg>';
   const ICON_PAUSE = '<svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M4 2h4v14H4zM10 2h4v14h-4z"/></svg>';
   const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" },
@@ -134,7 +134,7 @@ JS = r"""
     const root = document.createElement("div");
     root.className = "rv"; root.addEventListener("click", onClick); root.addEventListener("input", onInput);
     root.addEventListener("pointerdown", onDrag);
-    const clip = isVideoFile(a);
+    const clip = a.has_file && isVideoFile(a);
     const mine = S = { a, root, clip, dur: a.duration_s || 0, t: 0, notes: [], sel: null, placing: false, cursor: null, edit: null,
       reopen: null, busy: false, video: null, raf: 0, pictures: [] };
     const made = madeTs(a), ar = a.width && a.height ? a.width / a.height : 16 / 9;
@@ -144,7 +144,7 @@ JS = r"""
       `<div class="rv-err" role="alert" hidden></div>` +
       `<div class="rv-bd"><div class="rv-left"><div class="rv-stage" style="--ar:${ar};--vh:${ar < 1 ? 55 : 60}vh">` +
         (a.has_file ? `<div class="rv-media ${clip ? "clip" : ""}"><div class="muted">loading…</div><div class="rv-pins"></div><div class="rv-hint" hidden></div></div>`
-          : `<div class="rv-copy muted">This copy is in the Social Studio queue.</div>`) +
+          : `<div class="rv-copy muted">${a.kind === "copy_ref" ? "This copy is in the Social Studio queue." : "This file can't be opened. You can still send it back."}</div>`) +
       `</div><div class="rv-tl">` +
         (clip ? `<button class="icon" data-do="play" aria-label="Play">${ICON_PLAY}</button><span class="rv-time">0:00</span>` +
           `<div class="rv-track"><input type="range" min="0" max="${S.dur || 1}" step="any" value="0" aria-label="Position in clip"><div class="rv-marks"></div></div>` +
@@ -159,7 +159,7 @@ JS = r"""
     const loaded = a.has_file ? media(a).then(url => {
       if (S !== mine) return;
       const el = document.createElement(clip ? "video" : "img");
-      el.src = url; S.media = el;
+      el.src = url;
       if (clip) {
         S.video = el; el.playsInline = true; el.preload = "auto";
         el.addEventListener("loadedmetadata", () => { if (!S || S !== mine) return;
@@ -233,7 +233,7 @@ JS = r"""
   function side(){
     const e = S.edit, any = S.notes.some(answered);
     let h = "";
-    if (e) h += `<div class="rv-box rv-editor"><b>${!S.clip ? (S.a.has_file ? "Note on the image" : "Note on the copy") : e.t == null ? "Note on the whole clip" : `Note at ${clock(e.t)}`}</b>` +
+    if (e) h += `<div class="rv-box rv-editor"><b>${!S.clip ? (S.a.has_file ? "Note on the image" : "Note on the whole thing") : e.t == null ? "Note on the whole clip" : `Note at ${clock(e.t)}`}</b>` +
       (S.clip && e.x == null && !e.note ? `<div class="rv-seg" role="group" aria-label="What it is about"><button data-do="moment" aria-pressed="${e.t != null}">This moment</button><button data-do="whole" aria-pressed="${e.t == null}">Whole clip</button></div>` : "") +
       `<textarea aria-label="Note" placeholder="What should change here?" maxlength="1000">${esc(e.text)}</textarea>` +
       `<div class="rv-row"><button class="main" data-do="save" ${e.text.trim() ? "" : "disabled"}>Save note</button><button data-do="cancel">Cancel</button></div></div>`;

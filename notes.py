@@ -117,13 +117,12 @@ def picture_campaign(n: dict[str, Any]) -> int:
     return int(Path(n["before_path"]).parent.parent.name.split("-")[0])
 
 
-def _asset_with_file(asset_id: int) -> dict[str, Any]:
+def _asset(asset_id: int, fileless: bool = False) -> dict[str, Any]:
+    """The asset, which needs a file unless it is copy (that lives in Social Studio) or ``fileless``."""
     a = store.get_asset(asset_id)
     if a is None:
         raise ValueError(f"no asset with id {asset_id}")
-    if a["kind"] == "copy_ref":  # copy lives in Social Studio: there is no file, only words about it
-        return a
-    if not a.get("path") or not Path(a["path"]).is_file():
+    if a["kind"] != "copy_ref" and not fileless and not (a.get("path") and Path(a["path"]).is_file()):
         raise ValueError(f"asset #{asset_id} has no file to look at")
     return a
 
@@ -156,7 +155,10 @@ def _set(note_id: int, expect: tuple[str, ...], **fields: Any) -> dict[str, Any]
 
 # ── the operator (gallery routes only) ───────────────────────────────────────
 def add(asset_id: int, text: str, at_s: Any = None, x: Any = None, y: Any = None) -> dict[str, Any]:
-    a = _asset_with_file(asset_id)
+    # a file can go missing while it waits for review: that can still be sent back, as a whole
+    a = _asset(asset_id, fileless=at_s is None and x is None and y is None)
+    if a["status"] == "planned" and a["kind"] != "copy_ref":
+        raise ValueError(f"asset #{asset_id} hasn't been made yet")
     text = _text(text, "the note")
     at, px, py = _moment(a, at_s, "the note's time"), _share(x, "x"), _share(y, "y")
     if (px is None) != (py is None):
@@ -240,7 +242,7 @@ def answer(note_id: int, did: str, asset_id: int = 0, at_s: Any = None) -> dict[
         raise ValueError("say what you did, or why you didn't, in a sentence the operator can check")
     after, at = "", None
     if asset_id:
-        a = _asset_with_file(asset_id)
+        a = _asset(asset_id)
         if a["campaign_id"] != n["campaign_id"]:
             raise ValueError(f"asset #{asset_id} is in another campaign")
         if a["status"] in ("superseded", "rejected") and a["id"] not in (n["asset_id"], n["answer_asset_id"]):

@@ -9,6 +9,7 @@ import campaign
 import pytest
 from campaign import deps, notes, paths, store
 from conftest import have_ffmpeg
+from conftest import sent_note as _sent
 from test_open_link import AUTH, GatedApp
 
 API = "/api/plugins/campaign"
@@ -33,11 +34,6 @@ def _clip(c, name="a.mp4", **kw):
     p.write_bytes(b"x" * 100)
     base = dict(path=str(p), status="rendered", width=1000, height=500, duration_s=10.0)
     return store.add_asset(c["id"], "clip", name, **{**base, **kw})
-
-
-def _sent(asset_id, text, *where):
-    """A note the agent already has, without sending the asset back."""
-    return notes._set(notes.add(asset_id, text, *where)["id"], ("draft",), state="open")
 
 
 def _reopened(note_id):
@@ -236,6 +232,7 @@ def test_a_draft_is_the_operators_alone_until_it_is_sent(app, camp):
     assert app.http.post(API + url).status_code == 401
     r = _post(app, url).json()
     assert r["sent"] == 1 and r["asset"]["status"] == "rejected"
+    assert app.events == [("asset_reviewed", {"campaign_id": camp["id"], "asset_id": a["id"], "status": "rejected"})]
     assert "Secret thought" in read.invoke({"campaign_id": camp["id"]})
     why = [i["why"] for i in store.status_summary(camp["id"])["on_agent"]]
     assert why == ["1 note to answer (campaign_notes)"]
@@ -275,6 +272,32 @@ def test_a_reopened_note_holds_what_comes_after_the_answer(app, camp):
     got = said.invoke({"note_id": other["id"], "did": "Raised the exposure", "asset_id": c["id"], "at": 3})
     assert f"Every note on #{b['id']} is answered" in got
     assert store.update_asset(c["id"], status="ready_for_review")["status"] == "ready_for_review"
+
+
+@pytest.mark.parametrize("reopened", [False, True])
+def test_an_asset_stays_while_the_operator_is_still_writing_about_it(camp, reopened):
+    a, b = _clip(camp), _clip(camp, "b.mp4")
+    if reopened:
+        n = _sent(a["id"], "Too fast", 2)
+        notes.answer(n["id"], "Left it as it was")
+        notes.reopen(n["id"])
+    else:
+        notes.add(a["id"], "half a thought")
+    with pytest.raises(ValueError, match="hasn't finished") as e:
+        store.update_asset(a["id"], status="superseded", superseded_by=[b["id"]])
+    assert "thought" not in str(e.value)
+    assert store.update_asset(b["id"], status="ready_for_review")["status"] == "ready_for_review"
+    assert notes.send(a["id"])[1] == 1
+
+
+def test_a_file_that_went_missing_can_still_be_sent_back(app, camp):
+    a = _clip(camp)
+    store.update_asset(a["id"], status="ready_for_review")
+    Path(a["path"]).unlink()
+    with pytest.raises(ValueError, match="no file"):
+        notes.add(a["id"], "here", 2)
+    assert notes.add(a["id"], "The file is gone")["before_path"] == ""
+    assert notes.send(a["id"])[0]["status"] == "rejected"
 
 
 def test_copy_without_a_file_can_still_be_sent_back(camp):

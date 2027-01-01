@@ -5,6 +5,7 @@ from __future__ import annotations
 import campaign
 import pytest
 from campaign import deps, lessons, notes, paths, store
+from conftest import sent_note as _sent
 from test_open_link import AUTH, GatedApp
 
 URL = "/api/plugins/campaign/earlier-notes"
@@ -22,11 +23,6 @@ def _asset(c, kind="clip", name="a", **kw):
     p = paths.campaign_dir(c["id"], c["name"]) / f"{name}.bin"
     p.write_bytes(b"x" * 100)
     return store.add_asset(c["id"], kind, name, path=str(p), status="rendered", **kw)
-
-
-def _sent(asset_id, text):
-    """A note the agent already has, without sending the asset back."""
-    return notes._set(notes.add(asset_id, text)["id"], ("draft",), state="open")
 
 
 def _said(asset, text, did="moved it out of the way"):

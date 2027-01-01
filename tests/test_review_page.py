@@ -205,6 +205,19 @@ def test_it_fits_a_phone(host_with_gallery, page, size):  # noqa: F811
     assert page.evaluate("document.documentElement.scrollWidth") <= 380
 
 
+def test_a_clip_whose_file_is_gone_can_be_sent_back(host_with_gallery, page):  # noqa: F811
+    from pathlib import Path
+
+    a = _film(store.create_campaign("Launch"), "a")
+    Path(a["path"]).unlink()
+    _open(page, host_with_gallery, a)
+    page.get_by_text("This file can't be opened.").wait_for()
+    page.get_by_role("button", name="Add note").click()
+    _save(page, "The file is gone")
+    page.get_by_role("button", name="Send 1 note back").click()
+    _card(page, a).locator(".st.rejected").wait_for()
+
+
 def test_a_still_has_spots_but_no_time(host_with_gallery, page):  # noqa: F811
     c = store.create_campaign("Launch")
     p = paths.campaign_dir(c["id"], c["name"]) / "s.png"

@@ -608,14 +608,13 @@ def failed_take(asset: dict[str, Any]) -> dict[str, Any] | None:
     return failed or None
 
 
-def _open_notes(conn: sqlite3.Connection, asset_ids: list[int]) -> str:
-    """The open notes on these assets, and the reopened ones they answered, as "note 3, note 5"
+def _open_notes(conn: sqlite3.Connection, asset_ids: list[int], state: str = "open") -> str:
+    """The open (or ``state``) notes on these assets, and the reopened ones they answered, as "note 3, note 5"
     ("" = none). See notes.py."""
     marks = ", ".join("?" * len(asset_ids))
     rows = conn.execute(
-        f"SELECT id FROM notes WHERE state = 'open' AND (asset_id IN ({marks}) OR answer_asset_id IN ({marks}))"
-        " ORDER BY id",
-        [*asset_ids, *asset_ids],
+        f"SELECT id FROM notes WHERE state = ? AND (asset_id IN ({marks}) OR answer_asset_id IN ({marks})) ORDER BY id",
+        [state, *asset_ids, *asset_ids],
     )
     return ", ".join(f"note {r['id']}" for r in rows)
 
@@ -704,6 +703,11 @@ def update_asset(asset_id: int, *, allow_failed_take: bool = False, **fields: An
                 raise ValueError(
                     f"asset #{asset_id} has notes from the operator that aren't answered ({open_ids}): answer each "
                     "with campaign_note_answer, then retire it"
+                )
+            if _open_notes(conn, [row["id"]], "draft"):
+                raise ValueError(
+                    f"the operator is reviewing asset #{asset_id} and hasn't finished: leave it in place until they "
+                    "approve it or send it back. The replacement can go to review meanwhile"
                 )
             changes["superseded_by"] = json.dumps(replacements)
         elif "status" in changes and row["status"] == "superseded":
