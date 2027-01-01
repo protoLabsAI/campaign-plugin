@@ -5,8 +5,11 @@ agent reads them and answers each one with what it did and the asset that has it
 the asset it is on from being offered again or retired by the agent, and keeps its replacement from
 review.
 
-    open → answered → accepted
-      ↑_______|__________|        (the operator reopens)
+    draft → open → answered → accepted
+      ↑________________|__________|      (the operator reopens)
+
+A draft is the operator's alone: the agent sees none of it, and nothing is held, until ``send`` opens
+every draft on an asset at once and sends the asset back.
 
 The frame a note is about is saved when the note is written, and the frame that answers it when it is
 answered, so both can still be compared after a re-shoot or after retention removes the old file.
@@ -118,6 +121,8 @@ def _asset_with_file(asset_id: int) -> dict[str, Any]:
     a = store.get_asset(asset_id)
     if a is None:
         raise ValueError(f"no asset with id {asset_id}")
+    if a["kind"] == "copy_ref":  # copy lives in Social Studio: there is no file, only words about it
+        return a
     if not a.get("path") or not Path(a["path"]).is_file():
         raise ValueError(f"asset #{asset_id} has no file to look at")
     return a
@@ -162,34 +167,65 @@ def add(asset_id: int, text: str, at_s: Any = None, x: Any = None, y: Any = None
         if n >= MAX_PER_ASSET:
             raise ValueError(f"asset #{asset_id} has {n} notes already")
         nid = conn.execute(
-            "INSERT INTO notes (campaign_id, asset_id, created, updated, at_s, x, y, text) VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO notes (campaign_id, asset_id, created, updated, at_s, x, y, text, state)"
+            " VALUES (?,?,?,?,?,?,?,?,'draft')",
             (a["campaign_id"], a["id"], now, now, at, px, py, text),
         ).lastrowid
     if frame := _save_frame(nid, a, at, "before"):
-        _set(nid, ("open", "answered", "accepted"), before_path=frame)
+        _set(nid, ("draft", "open", "answered", "accepted"), before_path=frame)
     return _require(nid)
 
 
 def edit(note_id: int, text: str) -> dict[str, Any]:
-    return _set(note_id, ("open",), text=_text(text, "the note"))
+    if _require(note_id)["answer"]:
+        raise ValueError("this note has an answer: reopen it to say what is still wrong")
+    return _set(note_id, ("draft",), text=_text(text, "the note"))
 
 
 def accept(note_id: int) -> dict[str, Any]:
-    return _set(note_id, ("answered",), state="accepted")
+    if not _require(note_id)["answer"]:
+        raise ValueError("only an answered note can be accepted")
+    return _set(note_id, ("answered", "draft"), state="accepted")
 
 
 def reopen(note_id: int, text: str = "") -> dict[str, Any]:
-    """Back to open. What was said and done stays readable; ``text`` adds what is still wrong."""
+    """Back to a draft, to be sent again. What was said and done stays readable; ``text`` adds what
+    is still wrong."""
     n = _require(note_id)
     more = f"{n['text']}\n{_text(text, 'the note')}" if text.strip() else n["text"]
-    return _set(note_id, ("answered", "accepted"), state="open", text=_text(more, "the note"))
+    return _set(note_id, ("answered", "accepted"), state="draft", text=_text(more, "the note"))
+
+
+# The asset a note is about now: the one that answers it, since that is the one the operator judges.
+_ABOUT = "CASE WHEN answer_asset_id THEN answer_asset_id ELSE asset_id END"
+
+
+def send(asset_id: int) -> tuple[dict[str, Any], int]:
+    """Give the agent every draft on an asset and send the asset back, in one step: ``(asset, sent)``."""
+    now = store._now()
+    with store._write() as conn:
+        row = conn.execute("SELECT * FROM assets WHERE id = ?", (int(asset_id),)).fetchone()
+        if row is None:
+            raise ValueError(f"no asset with id {asset_id}")
+        if store.is_retired(store._row(row)):
+            raise ValueError(f"asset #{asset_id} was replaced: put the notes on the one that replaced it")
+        sent = conn.execute(
+            f"UPDATE notes SET state = 'open', updated = ? WHERE state = 'draft' AND {_ABOUT} = ?", (now, int(asset_id))
+        ).rowcount
+        if not sent:
+            raise ValueError("there are no notes to send")
+        conn.execute(
+            "UPDATE assets SET status = 'rejected', review_note = '', reviewed_at = ?, updated = ? WHERE id = ?",
+            (now, now, int(asset_id)),
+        )
+    return store.get_asset(asset_id), sent  # type: ignore[return-value]
 
 
 def remove(note_id: int) -> None:
     n = _require(note_id)
     with store._write() as conn:
-        if not conn.execute("DELETE FROM notes WHERE id = ? AND state = 'open'", (n["id"],)).rowcount:
-            raise ValueError("only an open note can be removed: an answered one is the record of what was done")
+        if not conn.execute("DELETE FROM notes WHERE id = ? AND state = 'draft' AND answer = ''", (n["id"],)).rowcount:
+            raise ValueError("only a note that hasn't been sent can be removed")
     _drop(n["before_path"])
     _drop(n["after_path"])
 
@@ -207,7 +243,7 @@ def answer(note_id: int, did: str, asset_id: int = 0, at_s: Any = None) -> dict[
         a = _asset_with_file(asset_id)
         if a["campaign_id"] != n["campaign_id"]:
             raise ValueError(f"asset #{asset_id} is in another campaign")
-        if a["status"] in ("superseded", "rejected") and a["id"] != n["asset_id"]:
+        if a["status"] in ("superseded", "rejected") and a["id"] not in (n["asset_id"], n["answer_asset_id"]):
             raise ValueError(f"asset #{asset_id} is {a['status']}: answer with the one that replaces it")
         if at_s is None and n["at_s"] is not None and a.get("duration_s"):
             raise ValueError(f"say where in asset #{asset_id} the change can be seen: at=<seconds>")
@@ -223,9 +259,10 @@ def answer(note_id: int, did: str, asset_id: int = 0, at_s: Any = None) -> dict[
     return out
 
 
-def listing(campaign_id: int = 0, asset_id: int = 0, state: str = "") -> list[dict[str, Any]]:
-    """Notes on an asset and the ones it answers, or a whole campaign's, in playing order."""
-    where, args = ["1 = 1"], []
+def listing(campaign_id: int = 0, asset_id: int = 0, state: str = "", drafts: bool = False) -> list[dict[str, Any]]:
+    """Notes on an asset and the ones it answers, or a whole campaign's, in playing order. Drafts are
+    left out unless ``drafts``: only the operator's routes may ask for them."""
+    where, args = ["1 = 1" if drafts else "state != 'draft'"], []
     if campaign_id:
         where.append("campaign_id = ?")
         args.append(int(campaign_id))
@@ -240,15 +277,14 @@ def listing(campaign_id: int = 0, asset_id: int = 0, state: str = "") -> list[di
 
 
 def counts(campaign_id: int) -> dict[int, dict[str, int]]:
-    """``{asset id: {"open": n, "answered": n}}``: open ones count on the asset they're on, answered
-    ones on the asset that answers them, which is where the operator looks at them next."""
+    """``{asset id: {"draft": n, "open": n, "answered": n}}``, each on the asset the note is about now."""
     out: dict[int, dict[str, int]] = {}
-    for n in listing(campaign_id):
-        if n["state"] not in ("open", "answered"):
-            continue
-        aid = n["asset_id"] if n["state"] == "open" else n["answer_asset_id"] or n["asset_id"]
-        row = out.setdefault(aid, {"open": 0, "answered": 0})
-        row[n["state"]] += 1
+    for r in store._read(
+        f"SELECT {_ABOUT} AS about, state, count(*) AS n FROM notes WHERE campaign_id = ? AND state != 'accepted'"
+        " GROUP BY about, state",
+        (int(campaign_id),),
+    ):
+        out.setdefault(r["about"], {"draft": 0, "open": 0, "answered": 0})[r["state"]] = r["n"]
     return out
 
 

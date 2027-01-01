@@ -216,6 +216,9 @@ def host_with_gallery(registry):
         def do_POST(self):
             self._go("POST")
 
+        def do_DELETE(self):
+            self._go("DELETE")
+
     host_srv, host_url = _serve(Host)
     state["url"] = host_url
     yield state

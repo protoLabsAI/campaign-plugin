@@ -8,14 +8,15 @@
 - **Earlier notes (#81).** When the agent plans an asset it's shown up to five of the operator's earlier
   notes that fit, with what was done about each: same kind and channel first, then the ones said most
   often. They come from answered notes and from rejected assets that were replaced, in any campaign.
-  `campaign_note_answer(same_as="n12")` counts a repeat. The operator can turn one off
-  (`POST /earlier-notes/{key}`).
-- **Notes pinned to a moment (#80), groundwork.** A note holds a time, a spot in the frame, the
+  `campaign_note_answer(same_as="n12")` counts a repeat. The operator can turn one off under
+  **Earlier notes** in the gallery.
+- **Notes pinned to a moment (#80).** **Review…** on a card opens the clip with its notes beside it.
+  Pause, press **Add note**, click the spot. Notes wait as drafts until **Send notes back**, which
+  replaces **Reject…**. The next version shows each answer with the frame before and after. A note holds a time, a spot in the frame, the
   text and a picture of that frame. The agent reads them with `campaign_notes` and answers each
   with `campaign_note_answer`: what it did, in which asset and where, with a picture of the
-  result. The operator accepts or reopens. An asset with open notes can't be offered again or
-  retired by the agent, and neither can its replacement go to review. The routes are in place; the
-  gallery view for them is next.
+  result. The operator accepts it or reopens it. An asset with open notes can't be offered again or
+  retired by the agent, and neither can its replacement go to review.
 - **Must-haves (#79).** `must_have` on an asset lists what the finished file is held to, one short
   line each. Takes, renders and montages made from it keep the list. Pixel size, shape, length,
   frame rate and quoted captions are measured from the file; every other line needs the agent to

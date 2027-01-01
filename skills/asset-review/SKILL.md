@@ -126,10 +126,10 @@ the operator to look in the gallery.
 Then mark it ready, and say in one line what the operator is approving, where it ships, and
 which images you viewed (still ids, frames, cuts).
 
-## When the operator rejects
+## When the operator sends it back
 
-The rejection note is in `campaign_assets` (`Review: …`) and the asset shows under "on the
-agent" in `campaign_status`. Treat the note as the spec for the next take: fix the script or
+What they want changed is in their notes on moments (below); an older rejection has one note in
+`campaign_assets` (`Review: …`). The asset shows under "on the agent" in `campaign_status`. Treat it as the spec for the next take: fix the script or
 render, produce a NEW asset, and mark that ready. Don't argue with the note in the asset; if
 you think it's wrong, ask in chat.
 

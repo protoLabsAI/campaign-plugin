@@ -158,7 +158,7 @@ def build_data_router(emit: Callable[[str, dict], Any] | None = None):
         from . import notes
 
         n = notes.counts(campaign_id)
-        return [{**r, "pinned": n.get(r["id"]) or {"open": 0, "answered": 0}} for r in rows if r]
+        return [{**r, "pinned": n.get(r["id"]) or {"draft": 0, "open": 0, "answered": 0}} for r in rows if r]
 
     def _safe_public(a: dict[str, Any]) -> dict[str, Any] | None:
         """One malformed row is skipped (and logged), never a 500 for the whole gallery."""
@@ -348,7 +348,7 @@ def build_data_router(emit: Callable[[str, dict], Any] | None = None):
         return {k: n.get(k) for k in keys} | {w: bool(n.get(f"{w}_path")) for w in ("before", "after")}
 
     def _note_changed(n: dict[str, Any]) -> None:
-        if emit:
+        if emit and n["state"] != "draft":  # a draft is nobody's business but the operator's
             try:
                 emit("note_changed", {k: n[k] for k in ("campaign_id", "asset_id", "state")} | {"note_id": n["id"]})
             except Exception:  # noqa: BLE001 — the bus is chrome
@@ -368,7 +368,7 @@ def build_data_router(emit: Callable[[str, dict], Any] | None = None):
 
         if not 0 < asset_id < 2**63 or store.get_asset(asset_id) is None:
             raise HTTPException(404, "no such asset")
-        return JSONResponse({"notes": [_public_note(n) for n in notes.listing(asset_id=asset_id)]})
+        return JSONResponse({"notes": [_public_note(n) for n in notes.listing(asset_id=asset_id, drafts=True)]})
 
     @router.post("/assets/{asset_id}/notes")
     def _note_add(asset_id: int, body: NewNote) -> JSONResponse:  # sync: it saves the frame
@@ -382,6 +382,23 @@ def build_data_router(emit: Callable[[str, dict], Any] | None = None):
             raise HTTPException(400, str(e)) from None
         _note_changed(n)
         return JSONResponse({"note": _public_note(n)})
+
+    @router.post("/assets/{asset_id}/notes/send")
+    def _notes_send(asset_id: int) -> JSONResponse:
+        from . import notes
+
+        if not 0 < asset_id < 2**63 or store.get_asset(asset_id) is None:
+            raise HTTPException(404, "no such asset")
+        try:
+            a, sent = notes.send(asset_id)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        if emit:
+            try:
+                emit("asset_reviewed", {"campaign_id": a["campaign_id"], "asset_id": a["id"], "status": a["status"]})
+            except Exception:  # noqa: BLE001 — the bus is chrome
+                pass
+        return JSONResponse({"asset": _safe_public(a) or {"id": a["id"], "status": a["status"]}, "sent": sent})
 
     @router.post("/notes/{note_id}")
     def _note_change(note_id: int, body: NoteChange) -> JSONResponse:
@@ -404,12 +421,11 @@ def build_data_router(emit: Callable[[str, dict], Any] | None = None):
     def _note_remove(note_id: int) -> JSONResponse:
         from . import notes
 
-        n = _note_or_404(note_id)
+        _note_or_404(note_id)
         try:
             notes.remove(note_id)
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
-        _note_changed({**n, "state": "removed"})
         return JSONResponse({"removed": note_id})
 
     @router.get("/notes/{note_id}/frame/{which}")

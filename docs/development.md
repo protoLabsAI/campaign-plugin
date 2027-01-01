@@ -39,6 +39,7 @@ playwright. CI runs both: the unit job, and an integration job that installs Chr
 | `api.py` | The view router (public gallery + signed open link) and the gated data router — see [api.md](api.md) |
 | `archive_api.py` | The archive's gated routes, at their own prefix |
 | `view.py` | The gallery page (one HTML string) |
+| `review_page.py` | The gallery's review screen: the CSS and JavaScript `view.py` puts into its page |
 | `store.py` | SQLite: campaigns, lanes, assets, milestones, decisions, shot scripts |
 | `master.py` | Rec.709 conversion + tags for every encode, and the master check on finished mp4s (ported from Cinetic, MIT) |
 | `pacing.py` | `campaign_pacing`: frame-difference and caption checks against the craft defaults, channel budgets, the holds that keep a clip out of review, weakest/strongest windows, the words-only script |

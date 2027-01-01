@@ -24,8 +24,13 @@ def _asset(c, kind="clip", name="a", **kw):
     return store.add_asset(c["id"], kind, name, path=str(p), status="rendered", **kw)
 
 
+def _sent(asset_id, text):
+    """A note the agent already has, without sending the asset back."""
+    return notes._set(notes.add(asset_id, text)["id"], ("draft",), state="open")
+
+
 def _said(asset, text, did="moved it out of the way"):
-    return notes.answer(notes.add(asset["id"], text)["id"], did)
+    return notes.answer(_sent(asset["id"], text)["id"], did)
 
 
 def _add(tools, c, kind="clip", **kw):
@@ -36,7 +41,7 @@ def test_the_next_asset_starts_with_what_was_said_in_any_campaign(tools):
     old, new = store.create_campaign("Old"), store.create_campaign("New")
     assert "earlier notes" not in _add(tools, new)
     a = _asset(old)
-    notes.add(a["id"], "still open, nothing learned yet")
+    _sent(a["id"], "still open, nothing learned yet")
     n = _said(a, "The cursor\njumps", "It now moves in a straight line")
     out = _add(tools, new)
     assert f"- n{n['id']}: The cursor jumps → It now moves in a straight line" in out and "still open" not in out
@@ -65,7 +70,7 @@ def test_a_repeat_is_counted_and_shown_first(tools):
     c = store.create_campaign("Launch")
     a = _asset(c)
     first, other = _said(a, "The message covers the card"), _said(a, "Logo is soft")
-    again, third = notes.add(a["id"], "Message hides the card again"), notes.add(a["id"], "And again")
+    again, third = _sent(a["id"], "Message hides the card again"), _sent(a["id"], "And again")
     answer = tools.tool("campaign_note_answer")
     for bad in ("n999", "first", f"n{again['id']}", f"n{third['id']}"):
         said = answer.invoke({"note_id": again["id"], "did": "moved to the corner", "same_as": bad})
@@ -109,7 +114,7 @@ def test_only_the_operator_turns_one_off(tools):
     assert "No music" not in _add(tools, c)
     assert [e["off"] for e in tools.http.get(URL, headers=AUTH).json()["notes"]] == [True]
     # a repeat of one that is off doesn't bring it back; the operator does
-    r = notes.add(a["id"], "No music please")
+    r = _sent(a["id"], "No music please")
     lessons.mark_same(r["id"], lessons.check_same(r["id"], f"n{n['id']}"))
     notes.answer(r["id"], "took the music out")
     assert lessons.relevant("clip") == []

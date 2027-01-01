@@ -163,7 +163,7 @@ CREATE TABLE IF NOT EXISTS notes (
     x               REAL,
     y               REAL,
     text            TEXT NOT NULL,
-    state           TEXT NOT NULL DEFAULT 'open',
+    state           TEXT NOT NULL DEFAULT 'draft',
     answer          TEXT NOT NULL DEFAULT '',
     answered_at     TEXT NOT NULL DEFAULT '',
     answer_asset_id INTEGER NOT NULL DEFAULT 0,
@@ -609,9 +609,14 @@ def failed_take(asset: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _open_notes(conn: sqlite3.Connection, asset_ids: list[int]) -> str:
-    """The open notes on these assets, as "note 3, note 5" ("" = none). See notes.py."""
+    """The open notes on these assets, and the reopened ones they answered, as "note 3, note 5"
+    ("" = none). See notes.py."""
     marks = ", ".join("?" * len(asset_ids))
-    rows = conn.execute(f"SELECT id FROM notes WHERE state = 'open' AND asset_id IN ({marks}) ORDER BY id", asset_ids)
+    rows = conn.execute(
+        f"SELECT id FROM notes WHERE state = 'open' AND (asset_id IN ({marks}) OR answer_asset_id IN ({marks}))"
+        " ORDER BY id",
+        [*asset_ids, *asset_ids],
+    )
     return ", ".join(f"note {r['id']}" for r in rows)
 
 
@@ -637,7 +642,8 @@ def _replaces(conn: sqlite3.Connection, row: dict[str, Any]) -> list[int]:
         if int(row["id"]) in _ints(r["superseded_by"])
     ]
     noted = conn.execute(
-        "SELECT * FROM assets WHERE id < ? AND kind = ? AND id IN (SELECT asset_id FROM notes WHERE state = 'open')",
+        "SELECT * FROM assets WHERE id < ? AND kind = ? AND id IN (SELECT asset_id FROM notes WHERE state = 'open'"
+        " UNION SELECT answer_asset_id FROM notes WHERE state = 'open')",
         (row["id"], row["kind"]),
     ).fetchall()
     mine = _origin(conn, row) if noted else None
@@ -1386,9 +1392,9 @@ def status_summary(campaign_id: int, today: str = "") -> dict[str, Any]:
         if not d["answer"]:
             rec = f" (recommend: {d['recommendation']})" if d["recommendation"] else ""
             on_operator.append({"item": f"decision #{d['id']}: {d['question']}{rec}", "why": "needs an answer"})
-    open_notes: dict[int, int] = {}
-    for r in _read("SELECT asset_id FROM notes WHERE state = 'open' AND campaign_id = ?", (int(campaign_id),)):
-        open_notes[r["asset_id"]] = open_notes.get(r["asset_id"], 0) + 1
+    from . import notes
+
+    open_notes = {aid: c["open"] for aid, c in notes.counts(campaign_id).items()}
     for a in assets:
         if is_retired(a):
             continue
@@ -1398,7 +1404,8 @@ def status_summary(campaign_id: int, today: str = "") -> dict[str, Any]:
             on_operator.append({"item": _label(a), "why": "awaiting approval in the gallery"})
         elif a["status"] == "rejected":
             note = f": {a['review_note']}" if a["review_note"] else ""
-            on_agent.append({"item": _label(a), "why": f"rejected — rework{note}"})
+            if not open_notes.get(a["id"]):  # its notes, listed above, say what to rework
+                on_agent.append({"item": _label(a), "why": f"rejected — rework{note}"})
         elif a["status"] != "approved":
             who = on_operator if a["owner"] == "operator" else on_agent
             who.append({"item": _label(a), "why": f"{a['status']} — {a['owner']} records/produces it"})
