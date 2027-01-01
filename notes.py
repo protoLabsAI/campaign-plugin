@@ -100,6 +100,16 @@ def _save_frame(note_id: int, asset: dict[str, Any], at_s: float | None, which: 
         return ""
 
 
+def _drop(path: str) -> None:
+    if path and paths.is_contained(path):
+        Path(path).unlink(missing_ok=True)
+
+
+def picture_campaign(n: dict[str, Any]) -> int:
+    """The campaign whose folder holds the note's picture: a moved asset leaves its files behind."""
+    return int(Path(n["before_path"]).parent.parent.name.split("-")[0])
+
+
 def _asset_with_file(asset_id: int) -> dict[str, Any]:
     a = store.get_asset(asset_id)
     if a is None:
@@ -176,9 +186,8 @@ def remove(note_id: int) -> None:
     with store._write() as conn:
         if not conn.execute("DELETE FROM notes WHERE id = ? AND state = 'open'", (n["id"],)).rowcount:
             raise ValueError("only an open note can be removed: an answered one is the record of what was done")
-    for p in (n["before_path"], n["after_path"]):
-        if p and paths.is_contained(p):
-            Path(p).unlink(missing_ok=True)
+    _drop(n["before_path"])
+    _drop(n["after_path"])
 
 
 # ── the agent ────────────────────────────────────────────────────────────────
@@ -200,8 +209,14 @@ def answer(note_id: int, did: str, asset_id: int = 0, at_s: Any = None) -> dict[
             raise ValueError(f"say where in asset #{asset_id} the change can be seen: at=<seconds>")
         at = _moment(a, at_s, "at")
         after = _save_frame(n["id"], a, at, "after")
-    return _set(n["id"], ("open",), state="answered", answer=did, answered_at=store._now(),
-                answer_asset_id=int(asset_id or 0), answer_at_s=at, after_path=after)  # fmt: skip
+    try:
+        out = _set(n["id"], ("open",), state="answered", answer=did, answered_at=store._now(),
+                   answer_asset_id=int(asset_id or 0), answer_at_s=at, after_path=after)  # fmt: skip
+    except ValueError:
+        _drop(after)
+        raise
+    _drop(n["after_path"])  # the picture of an earlier answer, before it was reopened
+    return out
 
 
 def listing(campaign_id: int = 0, asset_id: int = 0, state: str = "") -> list[dict[str, Any]]:
@@ -234,7 +249,8 @@ def counts(campaign_id: int) -> dict[int, dict[str, int]]:
 
 
 def clock(t: float) -> str:
-    return f"{int(t // 60)}:{t % 60:04.1f}"
+    tenths = round(t * 10)
+    return f"{tenths // 600}:{tenths % 600 / 10:04.1f}"
 
 
 def line(n: dict[str, Any], asset: dict[str, Any] | None = None) -> str:

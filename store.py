@@ -610,6 +610,35 @@ def _open_notes(conn: sqlite3.Connection, asset_ids: list[int]) -> str:
     return ", ".join(f"note {r['id']}" for r in rows)
 
 
+def _origin(conn: sqlite3.Connection, row: dict[str, Any]) -> tuple[str, int]:
+    """What an asset goes back to: the shot script it was recorded from, else the first asset in its
+    chain. A re-shoot of a script and a re-cut of a take share it with the one they replace."""
+    seen: set[int] = set()
+    while not row.get("script_id") and row["id"] not in seen and int(row.get("parent_id") or 0):
+        seen.add(row["id"])
+        up = conn.execute("SELECT * FROM assets WHERE id = ?", (int(row["parent_id"]),)).fetchone()
+        if up is None:
+            break
+        row = _row(up)
+    return ("script", int(row["script_id"])) if row.get("script_id") else ("asset", int(row["id"]))
+
+
+def _replaces(conn: sqlite3.Connection, row: dict[str, Any]) -> list[int]:
+    """The assets this one takes the place of: those superseded by it, and, since an asset with open
+    notes can't be superseded yet, earlier ones of its kind with open notes and the same origin."""
+    named = [
+        r["id"]
+        for r in map(_row, conn.execute("SELECT * FROM assets WHERE superseded_by != '[]'").fetchall())
+        if int(row["id"]) in _ints(r["superseded_by"])
+    ]
+    noted = conn.execute(
+        "SELECT * FROM assets WHERE id < ? AND kind = ? AND id IN (SELECT asset_id FROM notes WHERE state = 'open')",
+        (row["id"], row["kind"]),
+    ).fetchall()
+    mine = _origin(conn, row) if noted else None
+    return named + [r["id"] for r in map(_row, noted) if _origin(conn, r) == mine]
+
+
 def update_asset(asset_id: int, *, allow_failed_take: bool = False, **fields: Any) -> dict[str, Any]:
     """Agent-side update. Refuses approve/reject and enforces the ready-for-review gate.
 
@@ -677,12 +706,7 @@ def update_asset(asset_id: int, *, allow_failed_take: bool = False, **fields: An
                     "(campaign_render) and offer that, or pass allow_failed_take=true if the take "
                     "itself really is the deliverable"
                 )
-            replaced = [
-                r["id"]
-                for r in map(_row, conn.execute("SELECT * FROM assets WHERE superseded_by != '[]'").fetchall())
-                if int(asset_id) in _ints(r["superseded_by"])
-            ]
-            if open_ids := _open_notes(conn, [int(asset_id), *replaced]):
+            if open_ids := _open_notes(conn, [int(asset_id), *_replaces(conn, merged)]):
                 problems.append(f"the operator's notes aren't all answered ({open_ids}): campaign_notes lists them")
             if problems:
                 raise ValueError("not ready for review: " + "; ".join(problems))
@@ -886,6 +910,7 @@ def move_rows(moves: dict[int, int], campaign_id: int, *, allow_approved: bool =
                 "UPDATE assets SET campaign_id = ?, lane_id = ?, updated = ? WHERE id = ?",
                 (int(campaign_id), int(lane or 0), now, int(aid)),
             )
+            conn.execute("UPDATE notes SET campaign_id = ? WHERE asset_id = ?", (int(campaign_id), int(aid)))
     return len(moves)
 
 

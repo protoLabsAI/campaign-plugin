@@ -117,6 +117,59 @@ def test_open_notes_hold_the_asset_and_its_replacement_but_not_the_operator(camp
     assert store.review(b["id"], "approve")["status"] == "approved"
 
 
+@pytest.mark.parametrize("link", ["script", "take"])
+def test_a_remake_waits_for_the_notes_on_the_one_before_it(camp, link):
+    take = _clip(camp, "take.mp4")
+    old, new = _clip(camp), _clip(camp, "b.mp4")
+    gif = store.add_asset(camp["id"], "gif", "g", path=new["path"], status="rendered")
+    alone = _clip(camp, "alone.mp4")
+    for x in (old, new, gif):
+        if link == "take":
+            store.set_meta_paths(x["id"], parent_id=take["id"])
+        else:
+            shot = _clip(camp, f"shot{x['id']}.mp4", script_id=7)  # each re-shoot is its own take
+            store.set_meta_paths(x["id"], parent_id=shot["id"])
+    n = notes.add(old["id"], "Too fast here", 2)
+    with pytest.raises(ValueError, match=f"note {n['id']}"):
+        store.update_asset(new["id"], status="ready_for_review")
+    for other in (gif, alone):  # another kind, and a clip with another origin, aren't its replacement
+        assert store.update_asset(other["id"], status="ready_for_review")["status"] == "ready_for_review"
+    notes.answer(n["id"], "Slowed it to 1x", new["id"], 2)
+    assert store.update_asset(new["id"], status="ready_for_review")["status"] == "ready_for_review"
+
+
+def test_a_reply_names_the_open_notes_it_cannot_link(app, camp):
+    a, b = _clip(camp), _clip(camp, "b.mp4")
+    notes.add(a["id"], "Too fast here", 2)
+    ready = app.tool("campaign_asset_update").invoke({"asset_id": b["id"], "status": "ready_for_review"})
+    assert ready.startswith("Updated") and f"notes on #{a['id']} are still open" in ready
+
+
+def test_notes_move_with_their_asset(app, camp):
+    other = store.create_campaign("Other")
+    a = _clip(camp)
+    n = notes.add(a["id"], "Too fast here", 2)
+    frame = paths.campaign_dir(camp["id"], camp["name"]) / "notes" / "f.jpg"
+    frame.parent.mkdir()
+    frame.write_bytes(b"jpg")
+    notes._set(n["id"], ("open",), before_path=str(frame))
+    store.move_rows({a["id"]: 0}, other["id"])
+    assert notes.listing(camp["id"]) == [] and notes.counts(other["id"])[a["id"]]["open"] == 1
+    listed = app.tool("campaign_notes").invoke({"campaign_id": other["id"]})
+    assert "Too fast here" in listed and f"campaign_view(campaign_id={camp['id']}, path=" in listed
+    assert "note" in str(store.status_summary(other["id"])["on_agent"])
+    assert notes.answer(n["id"], "Slowed it to 1x", a["id"], 2)["state"] == "answered"
+
+
+def test_a_time_never_reads_as_sixty_seconds():
+    assert [notes.clock(t) for t in (4.2, 59.94, 59.96, 125)] == ["0:04.2", "0:59.9", "1:00.0", "2:05.0"]
+
+
+def test_every_event_is_declared():
+    manifest = (Path(campaign.__file__).parent / "protoagent.plugin.yaml").read_text()
+    assert "- note_changed" in manifest and "- note_answered" in manifest
+
+
 def test_an_answer_may_decline_but_not_point_at_a_dead_or_foreign_asset(camp):
     other = store.create_campaign("Other")
     a, dead, far = _clip(camp), _clip(camp, "d.mp4"), _clip(other, "f.mp4")
@@ -170,4 +223,8 @@ def test_real_frames_are_kept_from_both_moments_even_after_the_old_file_goes(app
     assert (middle("before"), middle("after")) == (0, 1)
     left = list((paths.campaign_dir(camp["id"]) / "notes").iterdir())
     assert len(left) == 2, "no temporary files stay behind"
+    notes.reopen(n["id"])
+    notes.answer(n["id"], "Still green, checked again", b["id"], 1.5)
+    left = list((paths.campaign_dir(camp["id"]) / "notes").iterdir())
+    assert len(left) == 2 and middle("after") == 1, "the earlier answer's picture goes"
     assert app.http.get(f"{API}/notes/{n['id']}/frame/before").status_code == 401

@@ -714,7 +714,12 @@ def build_tools(registry):
         except ValueError as e:
             return f"Not updated — {e}"
         _emit("asset_registered", {"campaign_id": a["campaign_id"], "asset_id": a["id"], "status": a["status"]})
-        return "Updated:\n" + _asset_line(a)
+        out = "Updated:\n" + _asset_line(a)
+        if status == "ready_for_review":
+            left = [n for n in notesmod.listing(a["campaign_id"], state="open") if n["asset_id"] != a["id"]]
+            if ids := ", ".join(f"#{i}" for i in sorted({n["asset_id"] for n in left})):
+                out += f"\nThe operator's notes on {ids} are still open. If this replaces one, answer them now."
+        return out
 
     @tool
     def campaign_assets(
@@ -771,7 +776,9 @@ def build_tools(registry):
         for n in rows:
             out.append(notesmod.line(n, store.get_asset(n["asset_id"])))
             if n["state"] == "open" and n["before_path"]:
-                out.append(f"    picture: campaign_view(campaign_id={campaign_id}, path={n['before_path']!r})")
+                out.append(
+                    f"    picture: campaign_view(campaign_id={notesmod.picture_campaign(n)}, path={n['before_path']!r})"
+                )
         return "\n".join(out) or "No open notes."
 
     @tool
