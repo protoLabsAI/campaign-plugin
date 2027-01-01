@@ -222,8 +222,9 @@ def host_with_gallery(registry):
     host_srv, host_url = _serve(Host)
     state["url"] = host_url
     yield state
-    host_srv.shutdown()
-    tp_srv.shutdown()
+    for srv in (host_srv, tp_srv):
+        srv.shutdown()
+        srv.server_close()
 
 
 def _asset_awaiting_review():

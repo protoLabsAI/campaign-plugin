@@ -69,7 +69,7 @@ def test_only_the_operator_writes_and_closes_a_note(app, camp):
 def test_a_note_off_the_clip_is_refused(app, camp, bad):
     a = _clip(camp)
     assert _post(app, f"/assets/{a['id']}/notes", **bad).status_code == 400
-    assert notes.listing(camp["id"]) == []
+    assert notes.listing(camp["id"], drafts=True) == []
 
 
 def test_missing_assets_and_notes_are_404(app, camp):
@@ -272,6 +272,18 @@ def test_a_reopened_note_holds_what_comes_after_the_answer(app, camp):
     got = said.invoke({"note_id": other["id"], "did": "Raised the exposure", "asset_id": c["id"], "at": 3})
     assert f"Every note on #{b['id']} is answered" in got
     assert store.update_asset(c["id"], status="ready_for_review")["status"] == "ready_for_review"
+
+
+def test_a_declined_reopened_note_stays_with_the_version_it_was_reopened_on(app, camp):
+    a, b = _clip(camp), _clip(camp, "b.mp4")
+    n = _sent(a["id"], "Too fast", 2)
+    notes.answer(n["id"], "Slowed it to 1x", b["id"], 3)
+    store.update_asset(a["id"], status="superseded", superseded_by=[b["id"]])
+    _reopened(n["id"])
+    notes.answer(n["id"], "Left it: slower loses the beat")
+    assert notes.counts(camp["id"])[b["id"]]["answered"] == 1
+    (seen,) = app.http.get(f"{API}/assets/{b['id']}/notes", headers=AUTH).json()["notes"]
+    assert (seen["answer"], seen["answer_at_s"]) == ("Left it: slower loses the beat", 3.0)
 
 
 @pytest.mark.parametrize("reopened", [False, True])

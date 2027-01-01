@@ -202,6 +202,10 @@ def reopen(note_id: int, text: str = "") -> dict[str, Any]:
 _ABOUT = "CASE WHEN answer_asset_id THEN answer_asset_id ELSE asset_id END"
 
 
+def about(n: dict[str, Any]) -> int:
+    return int(n["answer_asset_id"] or n["asset_id"])
+
+
 def send(asset_id: int) -> tuple[dict[str, Any], int]:
     """Give the agent every draft on an asset and send the asset back, in one step: ``(asset, sent)``."""
     now = store._now()
@@ -240,7 +244,8 @@ def answer(note_id: int, did: str, asset_id: int = 0, at_s: Any = None) -> dict[
     did = _text(did, "the answer")
     if len(did) < MIN_DID:
         raise ValueError("say what you did, or why you didn't, in a sentence the operator can check")
-    after, at = "", None
+    # a reopened note that is declined stays with the asset it was reopened on, and that frame
+    on, at, after = n["answer_asset_id"], n["answer_at_s"], n["after_path"]
     if asset_id:
         a = _asset(asset_id)
         if a["campaign_id"] != n["campaign_id"]:
@@ -249,15 +254,17 @@ def answer(note_id: int, did: str, asset_id: int = 0, at_s: Any = None) -> dict[
             raise ValueError(f"asset #{asset_id} is {a['status']}: answer with the one that replaces it")
         if at_s is None and n["at_s"] is not None and a.get("duration_s"):
             raise ValueError(f"say where in asset #{asset_id} the change can be seen: at=<seconds>")
-        at = _moment(a, at_s, "at")
+        on, at = a["id"], _moment(a, at_s, "at")
         after = _save_frame(n["id"], a, at, "after")
     try:
         out = _set(n["id"], ("open",), state="answered", answer=did, answered_at=store._now(),
-                   answer_asset_id=int(asset_id or 0), answer_at_s=at, after_path=after)  # fmt: skip
+                   answer_asset_id=on, answer_at_s=at, after_path=after)  # fmt: skip
     except ValueError:
-        _drop(after)
+        if after != n["after_path"]:
+            _drop(after)
         raise
-    _drop(n["after_path"])  # the picture of an earlier answer, before it was reopened
+    if after != n["after_path"]:
+        _drop(n["after_path"])  # the picture of an earlier answer, before it was reopened
     return out
 
 

@@ -124,7 +124,7 @@ settings:
   - { key: producer_model, label: "Producer model", type: string, group: "Crew models", description: "Model override for the campaign_producer subagent. Blank rides the host's aux-model routing." }
 
 # Console rail view (ADR 0026) — browsing only: every asset of a campaign, playable, with
-# status/size/dims and the operator-only approve/reject/supersede buttons.
+# status/size/dims and the operator-only approve/review/supersede buttons.
 views:
   - { id: gallery, label: "Campaign Studio", icon: "Clapperboard", path: /plugins/campaign/view }
 
