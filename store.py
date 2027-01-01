@@ -646,6 +646,7 @@ def _replaces(conn: sqlite3.Connection, row: dict[str, Any]) -> list[int]:
 
 def update_asset(asset_id: int, *, allow_failed_take: bool = False, **fields: Any) -> dict[str, Any]:
     """Agent-side update. Refuses approve/reject and enforces the ready-for-review gate.
+    A new file under an asset already up for review has to pass that gate too, or it goes back.
 
     An APPROVED asset is frozen for the agent (only ``notes`` may change): it can't be moved
     back to an earlier status, re-pointed at another file, or have its limit swapped. Every

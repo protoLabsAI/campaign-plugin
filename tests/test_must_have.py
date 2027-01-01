@@ -154,7 +154,9 @@ def test_another_file_under_a_ready_asset_has_to_pass_again(tools):
     free = _clip(c, "free.mp4")  # nothing to answer: a good file keeps its place
     store.update_asset(free["id"], status="ready_for_review")
     assert store.update_asset(free["id"], path=b["path"])["status"] == "ready_for_review"
-    assert store.update_asset(free["id"], path="")["status"] == "planned"
+    out = _update(tools, asset_id=free["id"], path="")
+    assert "it has no file now" in out and "new file" not in out
+    assert store.get_asset(free["id"])["status"] == "planned"
 
 
 def test_a_parent_loop_ends():
