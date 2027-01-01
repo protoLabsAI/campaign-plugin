@@ -112,6 +112,20 @@ def test_renders_take_the_list_of_what_they_were_made_from_but_stills_dont(tools
     assert store.update_asset(own["id"], status="ready_for_review")["status"] == "ready_for_review"
 
 
+@pytest.mark.parametrize("kind", ["gif", "still"])
+def test_an_asset_planned_as_a_gif_or_still_passes_its_list_to_the_one_rendered_from_it(tools, kind):
+    c = store.create_campaign("Launch")
+    planned = store.add_asset(c["id"], kind, "planned", must_have=["320x240"])
+    p = paths.campaign_dir(c["id"], c["name"]) / f"made.{kind}"
+    p.write_bytes(b"x" * 100)
+    facts = dict(path=str(p), status="rendered", width=640, height=360, duration_s=3.0, size_bytes=100)
+    made = store.add_asset(c["id"], kind, "made", parent_id=planned["id"], **facts)
+    assert store.must_have_of(store.get_asset(made["id"])) == (["320x240"], planned["id"])
+    assert "320x240" in _update(tools, asset_id=made["id"], status="ready_for_review")
+    other = {"gif": "still", "still": "gif"}[kind]
+    assert store.must_have_of({**store.get_asset(made["id"]), "kind": other}) == ([], 0)
+
+
 def test_a_parent_loop_ends():
     c = store.create_campaign("Launch")
     a = _clip(c, "a.mp4")

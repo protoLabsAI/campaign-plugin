@@ -928,8 +928,9 @@ def pacing_hold(asset: dict[str, Any]) -> list[str]:
     ]
 
 
-# What takes the must-haves of the asset it was made from. A poster or a still is one frame of it, and
-# a GIF is a smaller, shorter companion: neither is the file the list is about.
+# What always takes the must-haves of the asset it was made from. A still or a GIF takes them only from
+# an asset planned as a still or a GIF: beside a clip, it's one frame of it or a smaller companion, not
+# the file the list is about.
 INHERITS_MUST_HAVE = ("clip", "montage")
 
 
@@ -938,11 +939,12 @@ def _must_have_of(conn: sqlite3.Connection, asset: dict[str, Any]) -> tuple[list
     while True:
         lines = row.get("must_have") or []
         lines = json.loads(lines) if isinstance(lines, str) else lines
-        if lines:
+        kind = asset.get("kind")
+        if lines and (row["id"] == asset["id"] or kind in INHERITS_MUST_HAVE or kind == row.get("kind")):
             return lines, int(row["id"])
         seen.add(row["id"])
         parent = int(row.get("parent_id") or 0)
-        if not parent or parent in seen or asset.get("kind") not in INHERITS_MUST_HAVE:
+        if not parent or parent in seen:
             return [], 0
         cur = conn.execute("SELECT * FROM assets WHERE id = ?", (parent,)).fetchone()
         if cur is None:

@@ -89,7 +89,9 @@ how to keep it small, and the tools are built for it:
 
 Say what a clip has to be and it becomes a list the finished file is held to: *"vertical, under 30
 seconds, says 'Doors open at 7', and ends on the new row in the board"*. Each asset keeps its own
-`must_have` lines, and every take, render and montage made from it follows them (stills, posters and GIFs don't).
+`must_have` lines, and every take and cut made from it follows them, including the final cut of a video
+job. A still, a poster or a GIF made beside a clip doesn't, but one made from an asset planned as a still
+or a GIF does. A montage you join from separate clips needs its own list.
 
 - **Measured:** a pixel size (`1080x1920`), a shape (`9:16`), a length (`12 seconds`, `under 30 s`,
   `15-20 s`, `about 20 seconds`), a frame rate (`60 fps`), and words in quotes that are one of the
