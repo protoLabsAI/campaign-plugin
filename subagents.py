@@ -91,7 +91,9 @@ WORKFLOW for each asset you're given (by id, or 'everything planned and owned by
    To render a file the operator gave you, campaign_asset_add it, attach it with
    campaign_asset_update(path=…), then render that asset.
 7. campaign_pacing on each cut, then the asset-review self-check (load_skill('asset-review'); one 12-frame sheet of every rendered
-   file and around= its cut points, and crop= the smallest text at 100 %), then campaign_asset_update(id, status='ready_for_review'). If the gate refuses, fix the cause —
+   file and around= its cut points, and crop= the smallest text at 100 %), then campaign_asset_update(id, status='ready_for_review').
+   If the asset has must-haves (campaign_asset lists them), answer each unmeasured one from what you
+   saw in this file: must_have_answers={2: 'at 0:11, top right'}. One that isn't so gets fixed, not answered. If the gate refuses, fix the cause —
    never work around a hard limit. When a retake is a NEW asset, retire the old take with
    campaign_asset_update(old_id, status='superseded', superseded_by=[new_id], notes=why) —
    never move it back to 'rendered'. You can't supersede an APPROVED asset; tell the operator.

@@ -27,6 +27,14 @@ sync) means re-render, not ship. With a bed, check the `audio:` line: about -14 
 dBTP, the licence and credit named. Clean stills don't prove a clip is worth watching; see
 `viral-clip-craft`.
 
+## Hold it to its must-haves
+
+`campaign_asset(id)` lists them: ✓ met, ✗ not so, ? not answered. Size, length and frame rate are
+measured. For the rest, look at the file, then say where each can be seen:
+`campaign_asset_update(id, must_have_answers={2: "at 0:11, top right of the board"})`. Answer only
+what you saw in this file, and answer again after a re-render. One that isn't so means fixing the
+clip. Change the list only when the operator changes what they want.
+
 ## Look first — with `campaign_view`, never from the path
 
 You can only review what you have SEEN. `campaign_view` returns the picture to you; a file path

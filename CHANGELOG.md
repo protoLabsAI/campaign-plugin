@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Must-haves (#79).** `must_have` on an asset lists what the finished file is held to, one short
+  line each. Takes, renders and montages made from it keep the list. Pixel size, shape, length,
+  frame rate and quoted captions are measured from the file; every other line needs the agent to
+  say where it can be seen (`must_have_answers`). `ready_for_review` is refused until all of them
+  are met, and the refusal says what the file is instead. Answers belong to one file, so a new
+  render starts unanswered, and a finished video job says which lines hold its cut back. The
+  operator can still approve anything.
+
 ## 0.11.0
 
 - **Every mp4 is Rec.709 (#72).** The capture encode, renders, bookends and montages convert with

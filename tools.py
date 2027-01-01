@@ -21,6 +21,7 @@ from langchain_core.tools import tool
 
 from . import cards, deps, limits, look, montage, pacing, paths, produce, render, sandbox, shoot, shotscript, store
 from . import master as mastering
+from . import must_have as must_haves
 from . import score as scoremod
 from . import intro as intromod
 from . import captions as captionsmod
@@ -303,10 +304,15 @@ def asset_detail(a: dict[str, Any]) -> str:
         out.append(f"- shot script: #{a['script_id']} (campaign_script_get)")
     if a.get("reviewed_at"):
         out.append(f"- reviewed: {a['reviewed_at']}")
+    lines, source = store.must_have_of(a)
+    if lines:
+        out.append("\n## Must have" + (f" (from #{source})" if source != a["id"] else ""))
+        out += must_haves.report(lines, a)
     out.append("\n## Notes\n" + (a.get("notes") or "(none)"))
     if a.get("review_note"):
         out.append("\n## Review note\n" + a["review_note"])
     meta = dict(a.get("meta") or {})
+    meta.pop(must_haves.ANSWERS, None)  # shown under Must have
     marks = meta.pop("marks", None) or {}
     if marks:
         out.append("\n## Marks (seconds in the recorded take)")
@@ -591,12 +597,16 @@ def build_tools(registry):
         owner: str = "agent",
         limit_id: str = "",
         notes: str = "",
+        must_have: list[str] | str = "",
     ) -> str:
         """Add a planned asset to the shot list. kind is clip, gif, still, card, montage, or copy_ref (a
         pointer to copy owned by the Social Studio queue — put its post id in spec). spec says
         what it shows and how (the beat, length intent, aspect, what must be legible). owner is
         who records it: 'agent' for browser captures, 'operator' for anything needing a human
-        (a phone video, a voiceover). limit_id names a hard limit it must meet (campaign_limits)."""
+        (a phone video, a voiceover). limit_id names a hard limit it must meet (campaign_limits).
+        must_have is what the finished file is held to before review, one short checkable line each:
+        "1080x1920", "under 30 seconds", '"Doors open at 7"' (words shown), "ends on the new row in the
+        board". Takes and renders made from the asset keep it."""
         try:
             a = store.add_asset(
                 campaign_id,
@@ -607,6 +617,7 @@ def build_tools(registry):
                 owner=owner,
                 limit_id=limit_id,
                 notes=notes,
+                must_have=must_have,
             )
         except ValueError as e:
             return f"Not added — {e}"
@@ -627,6 +638,8 @@ def build_tools(registry):
         superseded_by: list[int] | None = None,
         allow_failed_take: bool = False,
         keep_pacing: str = "",
+        must_have: list[str] | str | None = None,
+        must_have_answers: dict | str = "",
     ) -> str:
         """Move an asset through production or edit it: status planned → scripted → captured →
         rendered → ready_for_review. Mark ready_for_review only after the asset-review skill's
@@ -639,7 +652,12 @@ def build_tools(registry):
         except approved — an APPROVED asset can only be superseded by the operator. A take kept
         from a FAILED shoot is refused for ready_for_review (render the good part instead)
         unless allow_failed_take=true says the raw take itself is the deliverable. A clip HELD by
-        pacing is refused too, unless keep_pacing='<why it's right as it is>' records the reason."""
+        pacing is refused too, unless keep_pacing='<why it's right as it is>' records the reason.
+        Its must_have lines (its own, or those of the asset it was made from) hold it too: size,
+        length and fps are measured; answer the others with must_have_answers={line number: 'where
+        in the file it can be seen'} after looking. Answers are for this file only. A cut meant to be
+        different (a vertical version) gets its own must_have. Change must_have
+        when the operator changes what they want, never to get a file through."""
         try:
             row = store.get_asset(asset_id)
             if row is None:
@@ -652,6 +670,7 @@ def build_tools(registry):
                 "limit_id": limit_id,
                 "notes": notes,
                 "superseded_by": superseded_by,
+                "must_have": must_have,
             }
             if lane is not None:
                 fields["lane_id"] = _lane_id(row["campaign_id"], lane)
@@ -680,6 +699,12 @@ def build_tools(registry):
                     kept = f"Pacing held it; kept on purpose: {keep_pacing.strip()[:300]}"
                     # a function, not a template: the reason is free text (backslashes and all)
                     fields["notes"] = _HELD_NOTE.sub(lambda _m: kept + "\n", cur, count=1).strip()
+            if must_have_answers not in ("", None, {}):
+                now = {**row, **{k: v for k, v in fields.items() if v is not None}}
+                if must_have is not None:
+                    now["must_have"] = must_haves.clean(must_have)
+                given = _parse_obj(must_have_answers, "must_have_answers")
+                fields["meta"] = must_haves.answer(store.must_have_of(now)[0], now, given)
             a = store.update_asset(asset_id, allow_failed_take=bool(allow_failed_take), **fields)
         except ValueError as e:
             return f"Not updated — {e}"
@@ -2087,7 +2112,7 @@ def _store_pacing(asset_id: int) -> dict[str, Any]:
 # ``meta.replaced`` for the record) so the new file is measured on its own.
 _RENDER_FILE_KEYS = (
     "unbookended", "bookends", "caption_timing", "captions", "caption_engine", "master", "audio", "pacing",
-    "pacing_kept", "pruned",
+    "pacing_kept", "pruned", "must_have_answers",
 )  # fmt: skip
 
 
