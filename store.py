@@ -153,6 +153,26 @@ CREATE TABLE IF NOT EXISTS scripts (
     body          TEXT NOT NULL,
     UNIQUE(campaign_id, name)
 );
+CREATE TABLE IF NOT EXISTS notes (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    campaign_id     INTEGER NOT NULL,
+    asset_id        INTEGER NOT NULL,
+    created         TEXT NOT NULL,
+    updated         TEXT NOT NULL,
+    at_s            REAL,
+    x               REAL,
+    y               REAL,
+    text            TEXT NOT NULL,
+    state           TEXT NOT NULL DEFAULT 'open',
+    answer          TEXT NOT NULL DEFAULT '',
+    answered_at     TEXT NOT NULL DEFAULT '',
+    answer_asset_id INTEGER NOT NULL DEFAULT 0,
+    answer_at_s     REAL,
+    before_path     TEXT NOT NULL DEFAULT '',
+    after_path      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_notes_asset ON notes(asset_id);
+CREATE INDEX IF NOT EXISTS idx_notes_campaign ON notes(campaign_id);
 """
 
 # table → {column: decl} for columns added after v0.1.0. Applied on connect so an upgrade
@@ -583,6 +603,42 @@ def failed_take(asset: dict[str, Any]) -> dict[str, Any] | None:
     return failed or None
 
 
+def _open_notes(conn: sqlite3.Connection, asset_ids: list[int]) -> str:
+    """The open notes on these assets, as "note 3, note 5" ("" = none). See notes.py."""
+    marks = ", ".join("?" * len(asset_ids))
+    rows = conn.execute(f"SELECT id FROM notes WHERE state = 'open' AND asset_id IN ({marks}) ORDER BY id", asset_ids)
+    return ", ".join(f"note {r['id']}" for r in rows)
+
+
+def _origin(conn: sqlite3.Connection, row: dict[str, Any]) -> tuple[str, int]:
+    """What an asset goes back to: the shot script it was recorded from, else the first asset in its
+    chain. A re-shoot of a script and a re-cut of a take share it with the one they replace."""
+    seen: set[int] = set()
+    while not row.get("script_id") and row["id"] not in seen and int(row.get("parent_id") or 0):
+        seen.add(row["id"])
+        up = conn.execute("SELECT * FROM assets WHERE id = ?", (int(row["parent_id"]),)).fetchone()
+        if up is None:
+            break
+        row = _row(up)
+    return ("script", int(row["script_id"])) if row.get("script_id") else ("asset", int(row["id"]))
+
+
+def _replaces(conn: sqlite3.Connection, row: dict[str, Any]) -> list[int]:
+    """The assets this one takes the place of: those superseded by it, and, since an asset with open
+    notes can't be superseded yet, earlier ones of its kind with open notes and the same origin."""
+    named = [
+        r["id"]
+        for r in map(_row, conn.execute("SELECT * FROM assets WHERE superseded_by != '[]'").fetchall())
+        if int(row["id"]) in _ints(r["superseded_by"])
+    ]
+    noted = conn.execute(
+        "SELECT * FROM assets WHERE id < ? AND kind = ? AND id IN (SELECT asset_id FROM notes WHERE state = 'open')",
+        (row["id"], row["kind"]),
+    ).fetchall()
+    mine = _origin(conn, row) if noted else None
+    return named + [r["id"] for r in map(_row, noted) if _origin(conn, r) == mine]
+
+
 def update_asset(asset_id: int, *, allow_failed_take: bool = False, **fields: Any) -> dict[str, Any]:
     """Agent-side update. Refuses approve/reject and enforces the ready-for-review gate.
 
@@ -632,6 +688,11 @@ def update_asset(asset_id: int, *, allow_failed_take: bool = False, **fields: An
             changes["meta"] = json.dumps({k: v for k, v in (row.get("meta") or {}).items() if k != "pruned"})
         if changes.get("status") == "superseded":
             _check_replacements(conn, row, replacements)
+            if open_ids := _open_notes(conn, [row["id"]]):
+                raise ValueError(
+                    f"asset #{asset_id} has notes from the operator that aren't answered ({open_ids}): answer each "
+                    "with campaign_note_answer, then retire it"
+                )
             changes["superseded_by"] = json.dumps(replacements)
         elif "status" in changes and row["status"] == "superseded":
             changes["superseded_by"] = "[]"  # brought back into play
@@ -645,6 +706,8 @@ def update_asset(asset_id: int, *, allow_failed_take: bool = False, **fields: An
                     "(campaign_render) and offer that, or pass allow_failed_take=true if the take "
                     "itself really is the deliverable"
                 )
+            if open_ids := _open_notes(conn, [int(asset_id), *_replaces(conn, merged)]):
+                problems.append(f"the operator's notes aren't all answered ({open_ids}): campaign_notes lists them")
             if problems:
                 raise ValueError("not ready for review: " + "; ".join(problems))
         if changes:
@@ -847,6 +910,7 @@ def move_rows(moves: dict[int, int], campaign_id: int, *, allow_approved: bool =
                 "UPDATE assets SET campaign_id = ?, lane_id = ?, updated = ? WHERE id = ?",
                 (int(campaign_id), int(lane or 0), now, int(aid)),
             )
+            conn.execute("UPDATE notes SET campaign_id = ? WHERE asset_id = ?", (int(campaign_id), int(aid)))
     return len(moves)
 
 
@@ -1311,9 +1375,14 @@ def status_summary(campaign_id: int, today: str = "") -> dict[str, Any]:
         if not d["answer"]:
             rec = f" (recommend: {d['recommendation']})" if d["recommendation"] else ""
             on_operator.append({"item": f"decision #{d['id']}: {d['question']}{rec}", "why": "needs an answer"})
+    open_notes: dict[int, int] = {}
+    for r in _read("SELECT asset_id FROM notes WHERE state = 'open' AND campaign_id = ?", (int(campaign_id),)):
+        open_notes[r["asset_id"]] = open_notes.get(r["asset_id"], 0) + 1
     for a in assets:
         if is_retired(a):
             continue
+        if (n := open_notes.get(a["id"])) and a["status"] != "ready_for_review":
+            on_agent.append({"item": _label(a), "why": f"{n} note{'s' * (n > 1)} to answer (campaign_notes)"})
         if a["status"] == "ready_for_review":
             on_operator.append({"item": _label(a), "why": "awaiting approval in the gallery"})
         elif a["status"] == "rejected":

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Notes pinned to a moment (#80), groundwork.** A note holds a time, a spot in the frame, the
+  text and a picture of that frame. The agent reads them with `campaign_notes` and answers each
+  with `campaign_note_answer`: what it did, in which asset and where, with a picture of the
+  result. The operator accepts or reopens. An asset with open notes can't be offered again or
+  retired by the agent, and neither can its replacement go to review. The routes are in place; the
+  gallery view for them is next.
 - **Must-haves (#79).** `must_have` on an asset lists what the finished file is held to, one short
   line each. Takes, renders and montages made from it keep the list. Pixel size, shape, length,
   frame rate and quoted captions are measured from the file; every other line needs the agent to

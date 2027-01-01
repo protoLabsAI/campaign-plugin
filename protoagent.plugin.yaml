@@ -144,3 +144,5 @@ emits:
   - render_finished
   - asset_reviewed
   - video_finished
+  - note_changed
+  - note_answered

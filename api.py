@@ -154,6 +154,12 @@ def build_data_router(emit: Callable[[str, dict], Any] | None = None):
         )
         return out
 
+    def _with_notes(campaign_id: int, rows: list[dict[str, Any] | None]) -> list[dict[str, Any]]:
+        from . import notes
+
+        n = notes.counts(campaign_id)
+        return [{**r, "pinned": n.get(r["id"]) or {"open": 0, "answered": 0}} for r in rows if r]
+
     def _safe_public(a: dict[str, Any]) -> dict[str, Any] | None:
         """One malformed row is skipped (and logged), never a 500 for the whole gallery."""
         try:
@@ -264,7 +270,7 @@ def build_data_router(emit: Callable[[str, dict], Any] | None = None):
                     for ln in store.lanes(campaign_id)
                     if isinstance(ln, dict) and ln.get("id")
                 ],
-                "assets": [p for p in (_safe_public(a) for a in store.list_assets(campaign_id)) if p],
+                "assets": _with_notes(campaign_id, [_safe_public(a) for a in store.list_assets(campaign_id)]),
                 "statuses": list(store.ASSET_STATUSES),
             }
         )
@@ -321,6 +327,97 @@ def build_data_router(emit: Callable[[str, dict], Any] | None = None):
             except Exception:  # noqa: BLE001 — the bus is chrome
                 pass
         return JSONResponse({"asset": _safe_public(a) or {"id": a.get("id"), "status": a.get("status")}})
+
+    # Notes pinned to a moment (notes.py). Writing, accepting, reopening and removing one is the
+    # operator's and lives ONLY here; the agent's tools can read a note and answer it.
+    class NewNote(BaseModel):
+        text: str = Field(min_length=1, max_length=1000)
+        at_s: float | None = None
+        x: float | None = None
+        y: float | None = None
+
+    class NoteChange(BaseModel):
+        action: Literal["edit", "accept", "reopen"]
+        text: str = Field(default="", max_length=1000)
+
+    def _public_note(n: dict[str, Any]) -> dict[str, Any]:
+        keys = (
+            "id", "asset_id", "at_s", "x", "y", "text", "state", "created", "updated",
+            "answer", "answered_at", "answer_asset_id", "answer_at_s",
+        )  # fmt: skip
+        return {k: n.get(k) for k in keys} | {w: bool(n.get(f"{w}_path")) for w in ("before", "after")}
+
+    def _note_changed(n: dict[str, Any]) -> None:
+        if emit:
+            try:
+                emit("note_changed", {k: n[k] for k in ("campaign_id", "asset_id", "state")} | {"note_id": n["id"]})
+            except Exception:  # noqa: BLE001 — the bus is chrome
+                pass
+
+    def _note_or_404(note_id: int) -> dict[str, Any]:
+        from . import notes
+
+        n = notes.get(note_id) if 0 < note_id < 2**63 else None
+        if n is None:
+            raise HTTPException(404, "no such note")
+        return n
+
+    @router.get("/assets/{asset_id}/notes")
+    def _notes(asset_id: int) -> JSONResponse:
+        from . import notes
+
+        if not 0 < asset_id < 2**63 or store.get_asset(asset_id) is None:
+            raise HTTPException(404, "no such asset")
+        return JSONResponse({"notes": [_public_note(n) for n in notes.listing(asset_id=asset_id)]})
+
+    @router.post("/assets/{asset_id}/notes")
+    def _note_add(asset_id: int, body: NewNote) -> JSONResponse:  # sync: it saves the frame
+        from . import notes
+
+        if not 0 < asset_id < 2**63 or store.get_asset(asset_id) is None:
+            raise HTTPException(404, "no such asset")
+        try:
+            n = notes.add(asset_id, body.text, body.at_s, body.x, body.y)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        _note_changed(n)
+        return JSONResponse({"note": _public_note(n)})
+
+    @router.post("/notes/{note_id}")
+    def _note_change(note_id: int, body: NoteChange) -> JSONResponse:
+        from . import notes
+
+        _note_or_404(note_id)
+        try:
+            if body.action == "edit":
+                n = notes.edit(note_id, body.text)
+            elif body.action == "accept":
+                n = notes.accept(note_id)
+            else:
+                n = notes.reopen(note_id, body.text)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        _note_changed(n)
+        return JSONResponse({"note": _public_note(n)})
+
+    @router.delete("/notes/{note_id}")
+    def _note_remove(note_id: int) -> JSONResponse:
+        from . import notes
+
+        n = _note_or_404(note_id)
+        try:
+            notes.remove(note_id)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        _note_changed({**n, "state": "removed"})
+        return JSONResponse({"removed": note_id})
+
+    @router.get("/notes/{note_id}/frame/{which}")
+    def _note_frame(note_id: int, which: Literal["before", "after"]):
+        raw = _note_or_404(note_id).get(f"{which}_path") or ""
+        if not raw or not paths.is_contained(raw):
+            raise HTTPException(404, "no picture for this note")
+        return FileResponse(raw, media_type="image/jpeg", headers=SAFE_HEADERS)
 
     # Retention (retention.py): the last scheduled report, a fresh dry run, and the operator's
     # own real run — which works whatever retention_mode says (the operator IS the authority the

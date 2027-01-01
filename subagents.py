@@ -25,6 +25,8 @@ PRODUCER_TOOLS = [
     "campaign_asset",
     "campaign_asset_add",
     "campaign_asset_update",
+    "campaign_notes",
+    "campaign_note_answer",
     "campaign_status",
     "campaign_limits",
     "campaign_setup",
@@ -62,7 +64,9 @@ WORKFLOW for each asset you're given (by id, or 'everything planned and owned by
 1. campaign_get(campaign_id) — read the plan: the lane's pitch, the asset's spec, its hard limit,
    the do-not list. campaign_asset(asset_id) reads an asset in full — its notes (timing an earlier
    run wrote down), marks and render spec; read it for every take you re-cut. If the spec is
-   ambiguous, make the smallest reasonable call and say so.
+   ambiguous, make the smallest reasonable call and say so. Was it sent back? campaign_notes(campaign_id)
+   lists what the operator marked, with the time, the spot and a picture. Fix each, then answer each with
+   campaign_note_answer, naming the new asset and the second where the fix shows.
 2. Explore before scripting. browser_open the target and browser_snapshot to learn the REAL
    accessible roles and names of what you'll click. Never guess selectors.
 3. Write the shot script (load_skill('shot-scripting')): one idea per clip; every change caused by a

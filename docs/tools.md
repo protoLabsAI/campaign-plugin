@@ -15,6 +15,7 @@ changing.
 | `campaign_lane` | A lane: name, pitch, audience, hero asset |
 | `campaign_asset_add` / `campaign_asset_update` / `campaign_assets` | The shot list. Status `planned → scripted → captured → rendered → ready_for_review`, or `superseded` (with `superseded_by`) to retire a replaced take; `ready_for_review` is refused if the file is missing, breaks its hard limit, is held by pacing (unless `keep_pacing='<why>'`), or misses one of its `must_have` lines ([must-haves](usage.md#must-haves)); `approved`/`rejected` are refused outright, and so is superseding an approved asset. `campaign_assets` hides superseded takes unless `include_superseded=true`, shows the operator's review note, and previews each asset's notes with `notes=true` |
 | `campaign_asset` | One asset in full: its notes and review note (untruncated), the asset it was made from and the ones made from it (in any campaign), its marks, render spec, warnings and other metadata. Asked with the wrong `campaign_id`, it names the campaign that holds the asset |
+| `campaign_notes` / `campaign_note_answer` | The operator's notes on moments in clips (time, spot, words, a picture of the frame), and the agent's answer to each: what it did, in which asset and where it shows. Open notes keep an asset, and what replaces it, out of review. Only the operator writes, accepts or reopens one |
 | `campaign_milestone` / `campaign_decision` | Dated milestones (owner agent/operator); operator decisions with options + a recommendation |
 | `campaign_status` | Progress + who each open item is waiting on; includes `show_component` payloads |
 | `campaign_script_save` | Validate + save a NEW shot script (`script="template"` returns an annotated example). Replies with a one-line confirmation, never the YAML; saving an identical script again says "Unchanged" and points at its id |
@@ -102,7 +103,7 @@ is the `producer_model` setting (blank = the host's aux-model routing). Its allo
 
 - `current_time`
 - this plugin's production tools only: `campaign_get`, `campaign_assets`,
-  `campaign_asset`, `campaign_asset_update`, `campaign_status`, `campaign_limits`, `campaign_setup`,
+  `campaign_asset`, `campaign_asset_update`, `campaign_notes`, `campaign_note_answer`, `campaign_status`, `campaign_limits`, `campaign_setup`,
   `campaign_script_save`, `campaign_script_get`, `campaign_shoot`, `campaign_sandbox_reset`, `campaign_render`,
   `campaign_card`, `campaign_view`, `campaign_pacing`, `campaign_score`, `campaign_montage`, `campaign_storyboard`, `campaign_asset_add`. Not the plan
   editors, collections, the archive, retention or `campaign_produce_video`.

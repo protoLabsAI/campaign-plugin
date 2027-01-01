@@ -22,6 +22,7 @@ from langchain_core.tools import tool
 from . import cards, deps, limits, look, montage, pacing, paths, produce, render, sandbox, shoot, shotscript, store
 from . import master as mastering
 from . import must_have as must_haves
+from . import notes as notesmod
 from . import score as scoremod
 from . import intro as intromod
 from . import captions as captionsmod
@@ -304,6 +305,10 @@ def asset_detail(a: dict[str, Any]) -> str:
         out.append(f"- shot script: #{a['script_id']} (campaign_script_get)")
     if a.get("reviewed_at"):
         out.append(f"- reviewed: {a['reviewed_at']}")
+    pinned = notesmod.listing(asset_id=a["id"])
+    if pinned:
+        out.append("\n## The operator's notes")
+        out += [notesmod.line(n, a if n["asset_id"] == a["id"] else None) for n in pinned]
     lines, source = store.must_have_of(a)
     if lines:
         out.append("\n## Must have" + (f" (from #{source})" if source != a["id"] else ""))
@@ -709,7 +714,12 @@ def build_tools(registry):
         except ValueError as e:
             return f"Not updated — {e}"
         _emit("asset_registered", {"campaign_id": a["campaign_id"], "asset_id": a["id"], "status": a["status"]})
-        return "Updated:\n" + _asset_line(a)
+        out = "Updated:\n" + _asset_line(a)
+        if status == "ready_for_review":
+            left = [n for n in notesmod.listing(a["campaign_id"], state="open") if n["asset_id"] != a["id"]]
+            if ids := ", ".join(f"#{i}" for i in sorted({n["asset_id"] for n in left})):
+                out += f"\nThe operator's notes on {ids} are still open. If this replaces one, answer them now."
+        return out
 
     @tool
     def campaign_assets(
@@ -752,6 +762,41 @@ def build_tools(registry):
             msg = look.not_in_campaign(asset_id, campaign_id, a)
             return msg[0].upper() + msg[1:]
         return asset_detail(a)
+
+    @tool
+    def campaign_notes(campaign_id: int, asset_id: int = 0, include_done: bool = False) -> str:
+        """The operator's notes on moments in clips: what they said, the time, the spot in the frame,
+        and a saved picture of it. Open ones only, unless include_done is true. Read them before
+        re-cutting anything the operator sent back: each has to be answered (campaign_note_answer)
+        before the replacement can go to review."""
+        if store.get_campaign(campaign_id) is None:
+            return f"No campaign with id {campaign_id}."
+        rows = notesmod.listing(campaign_id, asset_id, "" if include_done else "open")
+        out = []
+        for n in rows:
+            out.append(notesmod.line(n, store.get_asset(n["asset_id"])))
+            if n["state"] == "open" and n["before_path"]:
+                out.append(
+                    f"    picture: campaign_view(campaign_id={notesmod.picture_campaign(n)}, path={n['before_path']!r})"
+                )
+        return "\n".join(out) or "No open notes."
+
+    @tool
+    def campaign_note_answer(note_id: int, did: str, asset_id: int = 0, at: float | None = None) -> str:
+        """Answer one of the operator's open notes after making the change. did says what changed, in a
+        sentence they can check ("The cursor now moves straight to Save, with no jump"). asset_id is
+        the asset that has it, and at the second in it where it shows: the operator sees that frame
+        beside the one they marked, so look at it first. If you decided against the change, leave
+        asset_id out and say why. Answer every note one by one; only the operator closes one."""
+        try:
+            n = notesmod.answer(note_id, did, asset_id, at)
+        except ValueError as e:
+            return f"Not answered — {e}"
+        _emit("note_answered", {"campaign_id": n["campaign_id"], "asset_id": n["asset_id"], "note_id": n["id"]})
+        left = len([x for x in notesmod.listing(n["campaign_id"], state="open") if x["asset_id"] == n["asset_id"]])
+        return f"Answered note {n['id']}. " + (
+            f"{left} still open on #{n['asset_id']}." if left else f"Every note on #{n['asset_id']} is answered."
+        )
 
     @tool
     def campaign_milestone(
@@ -1965,6 +2010,8 @@ def build_tools(registry):
         campaign_asset_update,
         campaign_assets,
         campaign_asset,
+        campaign_notes,
+        campaign_note_answer,
         campaign_milestone,
         campaign_decision,
         campaign_status,
