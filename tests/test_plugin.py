@@ -29,6 +29,8 @@ TOOLS = {
     "campaign_lane",
     "campaign_asset_add",
     "campaign_asset_update",
+    "campaign_notes",
+    "campaign_note_answer",
     "campaign_assets",
     "campaign_asset",
     "campaign_milestone",

@@ -1,0 +1,252 @@
+"""Notes pinned to a moment: what the operator said about a spot in a clip, and what came of it (#80).
+
+Only the operator writes, edits, accepts, reopens or removes a note (the gated gallery routes). The
+agent reads them and answers each one with what it did and the asset that has it. An open note keeps
+the asset it is on from being offered again or retired by the agent, and keeps its replacement from
+review.
+
+    open → answered → accepted
+      ↑_______|__________|        (the operator reopens)
+
+The frame a note is about is saved when the note is written, and the frame that answers it when it is
+answered, so both can still be compared after a re-shoot or after retention removes the old file.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from . import paths, store
+
+log = logging.getLogger("protoagent.plugins.campaign")
+
+MAX_TEXT = 1000
+MAX_PER_ASSET = 50
+MIN_DID = 8  # "done" doesn't say what was done
+FRAME_SIDE = 1280
+
+
+def _text(value: Any, what: str) -> str:
+    text = str(value or "").strip()
+    if not text:
+        raise ValueError(f"{what} is empty")
+    if len(text) > MAX_TEXT:
+        raise ValueError(f"{what} is too long (at most {MAX_TEXT} characters)")
+    return text
+
+
+def _share(value: Any, what: str) -> float | None:
+    if value is None:
+        return None
+    n = float(value)
+    if not (math.isfinite(n) and 0 <= n <= 1):
+        raise ValueError(f"{what} is a share of the frame, from 0 to 1")
+    return round(n, 4)
+
+
+def _moment(asset: dict[str, Any], at_s: Any, what: str) -> float | None:
+    if at_s is None:
+        return None
+    t, dur = float(at_s), float(asset.get("duration_s") or 0)
+    if not math.isfinite(t) or t < 0:
+        raise ValueError(f"{what} is seconds from the start")
+    if not dur:
+        raise ValueError(f"asset #{asset['id']} has no length, so a note on it has no time")
+    if t > dur + 0.1:
+        raise ValueError(f"{what} is {t:.2f}s, past the end of asset #{asset['id']} ({dur:.2f}s)")
+    return round(min(t, dur), 3)
+
+
+def _save_frame(note_id: int, asset: dict[str, Any], at_s: float | None, which: str) -> str:
+    """The frame at ``at_s`` as a JPEG beside the campaign's media, or "" when it can't be made:
+    a note matters more than its picture."""
+    from . import deps, look, render
+
+    try:
+        src = Path(asset["path"]).resolve(strict=True)
+        ff = deps.ffmpeg()
+        if not ff or not paths.is_contained(src):
+            return ""
+        folder = paths.campaign_dir(asset["campaign_id"]) / "notes"
+        folder.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(suffix=".jpg", dir=folder)
+        os.close(fd)
+        try:
+            dur = float(asset.get("duration_s") or 0)
+            # the last instant of a clip has no frame of its own: step back until there is one
+            for back in (0.0, 0.25, 1.0):
+                args = ["-i", str(src)]
+                if at_s is not None:
+                    args = ["-ss", f"{look._clamp(at_s - back, dur):.3f}", *args]
+                try:
+                    look._encode(render._default_runner, ff, args, look._scale(FRAME_SIDE, FRAME_SIDE), Path(tmp))
+                    break
+                except look.LookError:
+                    if at_s is None or back == 1.0:
+                        raise
+            # a new name each time: an answer given again never shows the browser the old picture
+            out = folder / f"{note_id}-{which}-{Path(tmp).stem}.jpg"
+            os.replace(tmp, out)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+        return str(out)
+    except Exception as e:  # noqa: BLE001
+        log.warning("[campaign] no %s frame for note %s: %s", which, note_id, e)
+        return ""
+
+
+def _asset_with_file(asset_id: int) -> dict[str, Any]:
+    a = store.get_asset(asset_id)
+    if a is None:
+        raise ValueError(f"no asset with id {asset_id}")
+    if not a.get("path") or not Path(a["path"]).is_file():
+        raise ValueError(f"asset #{asset_id} has no file to look at")
+    return a
+
+
+def get(note_id: int) -> dict[str, Any] | None:
+    rows = store._read("SELECT * FROM notes WHERE id = ?", (int(note_id),))
+    return rows[0] if rows else None
+
+
+def _require(note_id: int) -> dict[str, Any]:
+    n = get(note_id)
+    if n is None:
+        raise ValueError(f"no note with id {note_id}")
+    return n
+
+
+def _set(note_id: int, expect: tuple[str, ...], **fields: Any) -> dict[str, Any]:
+    """Write a note only if it is still in a state the caller checked: two people (or the operator
+    and the agent) acting at once never overwrite each other."""
+    sets = ", ".join(f"{k} = ?" for k in fields)
+    with store._write() as conn:
+        cur = conn.execute(
+            f"UPDATE notes SET {sets}, updated = ? WHERE id = ? AND state IN ({', '.join('?' * len(expect))})",
+            (*fields.values(), store._now(), int(note_id), *expect),
+        )
+        if not cur.rowcount:
+            raise ValueError(f"note {note_id} is no longer {' or '.join(expect)}: read it again")
+    return _require(note_id)
+
+
+# ── the operator (gallery routes only) ───────────────────────────────────────
+def add(asset_id: int, text: str, at_s: Any = None, x: Any = None, y: Any = None) -> dict[str, Any]:
+    a = _asset_with_file(asset_id)
+    text = _text(text, "the note")
+    at, px, py = _moment(a, at_s, "the note's time"), _share(x, "x"), _share(y, "y")
+    if (px is None) != (py is None):
+        raise ValueError("a spot needs both x and y")
+    now = store._now()
+    with store._write() as conn:
+        n = conn.execute("SELECT count(*) FROM notes WHERE asset_id = ?", (a["id"],)).fetchone()[0]
+        if n >= MAX_PER_ASSET:
+            raise ValueError(f"asset #{asset_id} has {n} notes already")
+        nid = conn.execute(
+            "INSERT INTO notes (campaign_id, asset_id, created, updated, at_s, x, y, text) VALUES (?,?,?,?,?,?,?,?)",
+            (a["campaign_id"], a["id"], now, now, at, px, py, text),
+        ).lastrowid
+    if frame := _save_frame(nid, a, at, "before"):
+        _set(nid, ("open", "answered", "accepted"), before_path=frame)
+    return _require(nid)
+
+
+def edit(note_id: int, text: str) -> dict[str, Any]:
+    return _set(note_id, ("open",), text=_text(text, "the note"))
+
+
+def accept(note_id: int) -> dict[str, Any]:
+    return _set(note_id, ("answered",), state="accepted")
+
+
+def reopen(note_id: int, text: str = "") -> dict[str, Any]:
+    """Back to open. What was said and done stays readable; ``text`` adds what is still wrong."""
+    n = _require(note_id)
+    more = f"{n['text']}\n{_text(text, 'the note')}" if text.strip() else n["text"]
+    return _set(note_id, ("answered", "accepted"), state="open", text=_text(more, "the note"))
+
+
+def remove(note_id: int) -> None:
+    n = _require(note_id)
+    with store._write() as conn:
+        if not conn.execute("DELETE FROM notes WHERE id = ? AND state = 'open'", (n["id"],)).rowcount:
+            raise ValueError("only an open note can be removed: an answered one is the record of what was done")
+    for p in (n["before_path"], n["after_path"]):
+        if p and paths.is_contained(p):
+            Path(p).unlink(missing_ok=True)
+
+
+# ── the agent ────────────────────────────────────────────────────────────────
+def answer(note_id: int, did: str, asset_id: int = 0, at_s: Any = None) -> dict[str, Any]:
+    """What was done about an open note. ``asset_id`` is the asset that has the change; without one
+    the answer says why nothing was changed."""
+    n = _require(note_id)
+    did = _text(did, "the answer")
+    if len(did) < MIN_DID:
+        raise ValueError("say what you did, or why you didn't, in a sentence the operator can check")
+    after, at = "", None
+    if asset_id:
+        a = _asset_with_file(asset_id)
+        if a["campaign_id"] != n["campaign_id"]:
+            raise ValueError(f"asset #{asset_id} is in another campaign")
+        if a["status"] in ("superseded", "rejected") and a["id"] != n["asset_id"]:
+            raise ValueError(f"asset #{asset_id} is {a['status']}: answer with the one that replaces it")
+        if at_s is None and n["at_s"] is not None and a.get("duration_s"):
+            raise ValueError(f"say where in asset #{asset_id} the change can be seen: at=<seconds>")
+        at = _moment(a, at_s, "at")
+        after = _save_frame(n["id"], a, at, "after")
+    return _set(n["id"], ("open",), state="answered", answer=did, answered_at=store._now(),
+                answer_asset_id=int(asset_id or 0), answer_at_s=at, after_path=after)  # fmt: skip
+
+
+def listing(campaign_id: int = 0, asset_id: int = 0, state: str = "") -> list[dict[str, Any]]:
+    """Notes on an asset and the ones it answers, or a whole campaign's, in playing order."""
+    where, args = ["1 = 1"], []
+    if campaign_id:
+        where.append("campaign_id = ?")
+        args.append(int(campaign_id))
+    if asset_id:
+        where.append("(asset_id = ? OR answer_asset_id = ?)")
+        args += [int(asset_id)] * 2
+    if state:
+        where.append("state = ?")
+        args.append(state)
+    sql = f"SELECT * FROM notes WHERE {' AND '.join(where)} ORDER BY asset_id, at_s IS NOT NULL, at_s, id"
+    return store._read(sql, tuple(args))
+
+
+def counts(campaign_id: int) -> dict[int, dict[str, int]]:
+    """``{asset id: {"open": n, "answered": n}}``: open ones count on the asset they're on, answered
+    ones on the asset that answers them, which is where the operator looks at them next."""
+    out: dict[int, dict[str, int]] = {}
+    for n in listing(campaign_id):
+        if n["state"] not in ("open", "answered"):
+            continue
+        aid = n["asset_id"] if n["state"] == "open" else n["answer_asset_id"] or n["asset_id"]
+        row = out.setdefault(aid, {"open": 0, "answered": 0})
+        row[n["state"]] += 1
+    return out
+
+
+def clock(t: float) -> str:
+    return f"{int(t // 60)}:{t % 60:04.1f}"
+
+
+def line(n: dict[str, Any], asset: dict[str, Any] | None = None) -> str:
+    """One note as the agent reads it."""
+    where = f"#{n['asset_id']}" + (f" at {clock(n['at_s'])} ({n['at_s']:.2f}s)" if n["at_s"] is not None else "")
+    if n["x"] is not None:
+        spot = f"{n['x']:.0%} across, {n['y']:.0%} down"
+        if asset and asset.get("width"):
+            spot += f" (px {round(n['x'] * asset['width'])}, {round(n['y'] * asset['height'])})"
+        where += f", {spot}"
+    out = f"- note {n['id']} [{n['state']}] on {where}: {n['text']}"
+    if n["answer"]:
+        by = f" → #{n['answer_asset_id']}" if n["answer_asset_id"] else ""
+        out += f"\n    {'answered' if n['state'] != 'open' else 'REOPENED, earlier answer'}{by}: {n['answer']}"
+    return out

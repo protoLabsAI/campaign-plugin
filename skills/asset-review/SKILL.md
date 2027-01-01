@@ -6,7 +6,7 @@ description: >-
   loops cleanly, plays as one continuous run with no missing action, and ends on the result in
   its own view — and when an operator rejects one. Triggers: "is it ready", "mark it ready",
   "check the render", "review the assets", "the operator rejected", "why was it rejected".
-tools: [campaign_pacing, campaign_view, campaign_assets, campaign_asset, campaign_asset_update, campaign_render, campaign_shoot, campaign_limits, campaign_status]
+tools: [campaign_pacing, campaign_view, campaign_assets, campaign_asset, campaign_asset_update, campaign_render, campaign_shoot, campaign_limits, campaign_status, campaign_notes, campaign_note_answer]
 ---
 
 # Self-check before ready_for_review
@@ -132,6 +132,14 @@ The rejection note is in `campaign_assets` (`Review: …`) and the asset shows u
 agent" in `campaign_status`. Treat the note as the spec for the next take: fix the script or
 render, produce a NEW asset, and mark that ready. Don't argue with the note in the asset; if
 you think it's wrong, ask in chat.
+
+**Notes on moments.** `campaign_notes(campaign_id)` lists what the operator marked, each with its time,
+spot and picture. Look at every picture first, then fix them in one pass. Find each fixed moment in the
+new file with `campaign_view`, then answer one by one:
+`campaign_note_answer(note_id, did="…", asset_id=<new>, at=<second it shows>)`. The operator sees your
+frame beside theirs, so pick the one that shows the fix. If you didn't make a change, say why and leave
+`asset_id` out. Until all are answered, neither asset can move: the new one to review, the old one to
+superseded.
 
 ## Retiring a take a retake replaced
 
